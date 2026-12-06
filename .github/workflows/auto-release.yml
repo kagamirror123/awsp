@@ -1,8 +1,10 @@
-# Dependabot の更新が main に入っていたら patch を上げてリリースする(D26)
+# 依存の更新が main に入っていたら patch を上げてリリースする(D26・D39)
 #
 # push トリガーにしない理由: Dependabot の PR は GITHUB_TOKEN で予約した auto-merge で
 # マージされ、GITHUB_TOKEN 起点のイベントはワークフローを起動しない(v0.11.0 直後の #15 で実測)。
-# そのため定期実行で main の HEAD を見に行き、未タグかつ author が dependabot なら処理する。
+# そのため定期実行で main の HEAD を見に行き、未タグかつ依存の更新なら処理する。
+# 依存の更新は、author が dependabot のもの(Actions)と、件名が chore(deps): のもの
+# (作者の手元の週次の job が出す PR の squash。D39)。
 #
 # GITHUB_TOKEN で push したタグも release.yml の tag トリガーを起動しないため、
 # タグ作成に続けて release.yml を reusable workflow として同じ実行内で呼ぶ。
@@ -10,7 +12,7 @@ name: Auto Release
 
 on:
   schedule:
-    # 平日 10:00〜18:00 JST に毎時(Dependabot は月曜 09:00 JST に PR を出す)
+    # 平日 10:00〜18:00 JST に毎時(Dependabot は月曜 09:00 JST、deps-update は月曜 10:00 JST に PR を出す)
     - cron: "0 1-9 * * 1-5"
   workflow_dispatch:
 
@@ -41,8 +43,9 @@ jobs:
             exit 0
           fi
           author="$(git log -1 --format=%an)"
-          if [ "$author" != "dependabot[bot]" ]; then
-            echo "HEAD の author は $author。人間の変更は task release-tag で出すので何もしない"
+          subject="$(git log -1 --format=%s)"
+          if [ "$author" != "dependabot[bot]" ] && [[ "$subject" != "chore(deps): "* ]]; then
+            echo "HEAD は依存の更新ではない(author: $author)。人間の変更は task release-tag で出すので何もしない"
             echo "tag=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
