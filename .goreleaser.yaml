@@ -77,10 +77,11 @@ homebrew_casks:
         fish: echo 'awsp init fish | source' >> ~/.config/fish/config.fish
     hooks:
       post:
-        # バイナリは署名していないため Gatekeeper の quarantine 属性を外す(goreleaser 推奨の書き方)
-        install: |
-          if system_command("/usr/bin/xattr", args: ["-h"]).exit_status == 0
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/awsp"]
+        # バイナリは署名していないため Gatekeeper の quarantine 属性を外す
+        # Homebrew が postflight を非推奨にしたので 宣言的な postflight_steps を出す install_steps で書く(goreleaser v2.19 以降)
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/awsp"]
           end
 
 checksum:
