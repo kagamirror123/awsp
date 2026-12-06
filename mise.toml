@@ -1,5 +1,10 @@
 [tools]
 go = "1.26.0"
+# 開発ツール。手元の mise install と CI の mise-action が同じ版を入れ、週1回の依存の更新が上げる(D40)
+gofumpt = "0.12.0"
+golangci-lint = "2.15.0"
+goreleaser = "2.20.3"
+"go:golang.org/x/tools/cmd/goimports" = "0.53.0"
 
 [settings]
 # go の版は上の [tools] で決める。go.mod の go ディレクティブを版指定として読ませない

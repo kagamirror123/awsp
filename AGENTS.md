@@ -75,8 +75,7 @@
 
 ## 開発コマンド
 
-- `mise install`
-- `task tools`
+- `mise install`(go と開発ツール。版は mise.toml。D40)
 - `task fmt`
 - `task lint`
 - `task test`

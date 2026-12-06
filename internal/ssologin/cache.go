@@ -53,7 +53,7 @@ func writeTokenFileAtomic(path string, file tokenFile) (err error) {
 		return fmt.Errorf("sso トークンキャッシュ用ディレクトリを作成できません: %s: %w", dir, mkErr)
 	}
 
-	data, marshalErr := json.MarshalIndent(file, "", "  ")
+	data, marshalErr := json.MarshalIndent(file, "", "  ") //nolint:gosec // aws CLI 互換のキャッシュ形式でトークンを書き出すのが役目
 	if marshalErr != nil {
 		return fmt.Errorf("sso トークンキャッシュのエンコードに失敗: %w", marshalErr)
 	}
