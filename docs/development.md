@@ -3,13 +3,12 @@
 ## Prerequisites
 
 - [Task](https://taskfile.dev/)(`task` コマンド)
-- `mise` 推奨、または Go 1.26.x
+- `mise`(go と開発ツールの版を mise.toml で決める)
 
 ## セットアップと日常コマンド
 
 ```bash
-mise install
-task tools      # golangci-lint
+mise install    # go と開発ツール(gofumpt・goimports・golangci-lint・goreleaser)。版は mise.toml
 task fmt
 task lint
 task test
