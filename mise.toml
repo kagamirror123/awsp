@@ -1,5 +1,5 @@
 [tools]
-go = "1.26.0"
+go = "1.27.4"
 # 開発ツール。手元の mise install と CI の mise-action が同じ版を入れ、週1回の依存の更新が上げる(D40)
 gofumpt = "0.12.0"
 golangci-lint = "2.15.0"
