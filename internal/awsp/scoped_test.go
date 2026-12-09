@@ -47,6 +47,18 @@ func TestLoadScopedPolicies(t *testing.T) {
 		}
 	})
 
+	t.Run("--set はどれか 1 層で使われていればよい", func(t *testing.T) {
+		dir := t.TempDir()
+		writePolicy(t, dir, "always.json", `{"Resource":"*"}`)
+		writePolicy(t, dir, "query-s3.json", `{"Resource":"arn:aws:s3:::{{results}}/*"}`)
+		policies, err := LoadScopedPolicies(ScopedPolicyOptions{
+			Dir: dir, Names: []string{"query-s3"}, Vars: map[string]string{"results": "bucket"},
+		})
+		if err != nil || len(policies) != 2 {
+			t.Fatalf("got %+v err %v", policies, err)
+		}
+	})
+
 	t.Run("パスでも読める", func(t *testing.T) {
 		dir := t.TempDir()
 		path := writePolicy(t, dir, "adhoc.json", `{"Statement":[]}`)
@@ -71,6 +83,10 @@ func TestLoadScopedPolicies(t *testing.T) {
 			writePolicy(t, dir, "cfn.json", `{"Resource":"{{stack}}"}`)
 			return ScopedPolicyOptions{Dir: dir, Names: []string{"cfn"}}
 		}, "--set stack=<値>"},
+		{"どのポリシーにも無い --set", func(dir string) ScopedPolicyOptions {
+			writePolicy(t, dir, "query.json", `{"Resource":"*"}`)
+			return ScopedPolicyOptions{Dir: dir, Names: []string{"query"}, Vars: map[string]string{"results": "bucket"}}
+		}, "--set results を使うポリシーがありません"},
 		{"JSON でない", func(dir string) ScopedPolicyOptions {
 			writePolicy(t, dir, "bad.json", `{"Statement":`)
 			return ScopedPolicyOptions{Dir: dir, Names: []string{"bad"}}

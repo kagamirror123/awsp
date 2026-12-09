@@ -85,14 +85,37 @@ func LoadScopedPolicies(opts ScopedPolicyOptions) ([]ScopedPolicy, error) {
 	}
 
 	policies := make([]ScopedPolicy, 0, len(paths))
+	used := map[string]struct{}{}
 	for _, path := range paths {
-		document, err := loadScopedPolicy(path, opts.Vars)
+		document, err := loadScopedPolicy(path, opts.Vars, used)
 		if err != nil {
 			return nil, err
 		}
 		policies = append(policies, ScopedPolicy{Source: path, Document: document})
 	}
+	// 使われない --set を黙って捨てると ポリシーの取り違えに発行の時点で気づけない
+	if key, ok := firstUnusedVar(opts.Vars, used); ok {
+		return nil, fmt.Errorf(
+			"--set %s を使うポリシーがありません(重ねるポリシーのどれにも {{%s}} がありません): --policy と --set の組み合わせを見直してください",
+			key, key,
+		)
+	}
 	return policies, nil
+}
+
+// firstUnusedVar は どのポリシーの {{key}} にも当たらない key を名前順で 1 つ返す
+func firstUnusedVar(vars map[string]string, used map[string]struct{}) (string, bool) {
+	unused := make([]string, 0, len(vars))
+	for key := range vars {
+		if _, ok := used[key]; !ok {
+			unused = append(unused, key)
+		}
+	}
+	if len(unused) == 0 {
+		return "", false
+	}
+	sort.Strings(unused)
+	return unused[0], true
 }
 
 func scopedPolicyPath(dir string, name string) string {
@@ -102,7 +125,8 @@ func scopedPolicyPath(dir string, name string) string {
 	return filepath.Join(dir, name+".json")
 }
 
-func loadScopedPolicy(path string, vars map[string]string) (string, error) {
+// loadScopedPolicy は 1 層分を読んで {{key}} を置き換え 出てきた key を used に足す
+func loadScopedPolicy(path string, vars map[string]string, used map[string]struct{}) (string, error) {
 	//nolint:gosec // 利用者が指定したポリシーのファイルを読むのが役目
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -115,6 +139,7 @@ func loadScopedPolicy(path string, vars map[string]string) (string, error) {
 	missing := map[string]struct{}{}
 	rendered := scopedPlaceholder.ReplaceAllStringFunc(string(raw), func(match string) string {
 		key := scopedPlaceholder.FindStringSubmatch(match)[1]
+		used[key] = struct{}{}
 		value, ok := vars[key]
 		if !ok {
 			missing[key] = struct{}{}

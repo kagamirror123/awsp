@@ -43,7 +43,7 @@ func newScopedCmd() *cobra.Command {
 			"",
 			"--policy は名前(" + displayPolicyDir() + "/<名前>.json)かファイルのパス。複数付けると順に重ねる。",
 			"同じ場所に always.json があれば、必ず 1 層目に重ねる。",
-			"ポリシーの中の {{key}} は --set key=value で置き換える。",
+			"ポリシーの中の {{key}} は --set key=value で置き換える。どのポリシーにも無い key を渡すとエラーにする。",
 			"元の認証情報を取る config は --source-config か " + scopedConfigFileEnv + " で変えられる。",
 		}, "\n"),
 		Example: strings.Join([]string{
