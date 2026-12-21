@@ -1,8 +1,8 @@
-# AI エージェントから使う
+# Using awsp from AI agents
 
-`awsp mcp` は stdio の MCP サーバーです。エージェントは AWS を触る前に認証状態を確かめ、失効していればログインを起こして人の承認を待てます。
+`awsp mcp` is a stdio MCP server. Before touching AWS, an agent can check the auth state and, if the session has expired, start a login and wait for a human to approve it.
 
-## 登録
+## Registration
 
 Claude Code:
 
@@ -10,7 +10,7 @@ Claude Code:
 claude mcp add awsp -- awsp mcp
 ```
 
-Codex(`~/.codex/config.toml`):
+Codex (`~/.codex/config.toml`):
 
 ```toml
 [mcp_servers.awsp]
@@ -18,63 +18,60 @@ command = "awsp"
 args = ["mcp"]
 ```
 
-## ツール
+## Tools
 
-| ツール | 何をするか | ネットワーク |
+| Tool | What it does | Network |
 |---|---|---|
-| `auth_status` | SSO セッションの有効・失効。作業の最初に呼ぶ。`autoRefresh: true` なら `remainingSeconds` はアクセストークンの残りで、自動で延びる | 使わない |
-| `list_profiles` | profile 一覧と account / role / 認証状態。`currentProfile` に人間がシェルで選んでいる profile(サーバーが引き継いだ `AWS_PROFILE`)を返す | 使わない |
-| `whoami` | 指定 profile の caller identity。自動ログインしない | STS |
-| `login` | ログインを起こし、人がブラウザで承認するまで待ってから返る | SSO OIDC、profile 指定時は STS |
+| `auth_status` | Whether each SSO session is valid or expired. Call it first. With `autoRefresh: true`, `remainingSeconds` is the time left on the access token, which is extended automatically | None |
+| `list_profiles` | Profiles with their account / role / auth state. `currentProfile` returns the profile the human selected in the shell (the `AWS_PROFILE` the server inherited) | None |
+| `whoami` | Caller identity for a given profile. Does not log in automatically | STS |
+| `login` | Starts a login and returns once a human approves it in the browser | SSO OIDC, plus STS when a profile is given |
 
-出力は CLI の `--json` と同じ型で、outputSchema 付きです。トークン値や credentials はどのツールの結果にも含まれません。
+Output uses the same types as the CLI's `--json`, with an outputSchema. No tool result ever contains token values or credentials.
 
-[デーモン管理の SSO](configuration.md#aws-credential-daemon) は `auth_status` の判定対象から外れます。
-`list_profiles` と `list --json` はこの場合に `sessionState` を省略し、デーモンを示す項目も返しません。
-状態の省略だけで未ログインと判断しないでください。
-`login` と `whoami` は AWS CLI の操作を案内します。`credential_process` 専用の profile は `whoami` で確認できます。
+[Daemon-managed SSO](configuration.md#aws-credential-daemon) is excluded from `auth_status`.
+In that case `list_profiles` and `list --json` omit `sessionState` and return no field marking the daemon.
+Do not treat a missing state alone as "not logged in".
+`login` and `whoami` point to the AWS CLI instead. Profiles that use only `credential_process` can be checked with `whoami`.
 
-### `login` の挙動
+### How `login` behaves
 
-- 期限内なら profile 指定時に STS で確認して `status: "ok"`。認証エラーなら再ログインし、通信障害や権限不足では元のエラーを返す
-- 期限切れでも refresh token が残っていれば、ブラウザを開く前にそれで更新する。更新できなかったときだけブラウザを開く
-- 開始処理を含めて承認完了まで待つ(既定 5 分、`timeout_seconds` で最大 15 分)。開始 API 自体は 30 秒で打ち切る
-- ブラウザを開けなかったか時間切れなら `status: "pending"` と認可 URL を返す。人が URL を開いて承認し、エージェントがもう一度 `login` を呼ぶと同じフローに合流して完了する
-- 開始待ちのまま期限を迎えた場合は `status: "pending", phase: "starting"` を返す。この時点では URL はない。再呼び出しで進捗を確認する。URL 確定後は `phase: "authorizing"`
-- 共有フローは呼び出し側の期限では停止せず、サーバー終了、認可期限、または内部上限 15 分で終了する
-- 同じ sso-session への同時呼び出しは 1 つのフローに合流する。二重にブラウザは開かない
-- 合流は同じサーバーの中だけ。別のセッションの awsp や `aws sso login` が先にログインを済ませたら、待ちを打ち切ってそのトークンで返す。タブが複数開いても、承認はどれか 1 つでよい
-- `use_device_code: true` で device code 方式に切り替え可(組織側で無効な場合あり)
+- If the token is unexpired and a profile is given, it confirms with STS and returns `status: "ok"`. On an auth error it logs in again; on a network failure or missing permission it returns the original error.
+- If the token has expired but a refresh token remains, it refreshes with that before opening the browser. It opens the browser only when the refresh fails.
+- It waits for approval, including the start-up steps (5 minutes by default, up to 15 minutes with `timeout_seconds`). The start API call itself is cut off after 30 seconds.
+- If it cannot open the browser or times out, it returns `status: "pending"` and the authorization URL. The human opens the URL and approves; when the agent calls `login` again, it joins the same flow and completes.
+- If the deadline arrives while still starting, it returns `status: "pending", phase: "starting"`. There is no URL yet at that point. Call again to check progress. Once the URL is known, the phase is `"authorizing"`.
+- The shared flow does not stop at a caller's deadline. It ends when the server exits, when the authorization expires, or at the internal 15-minute limit.
+- Concurrent calls for the same sso-session join one flow. The browser never opens twice.
+- Joining works only within one server. If an awsp in another session, or `aws sso login`, finishes logging in first, the wait ends and returns with that token. If several tabs open, approving any one of them is enough.
+- `use_device_code: true` switches to the device code flow (your organization may have disabled it).
 
-### エージェントは何をどう使うか
+### Choosing a profile
 
-MCP を登録すると、エージェントはツールの説明を読んで次のように振る舞います。
+MCP cannot change the calling shell’s environment. Pass the profile name to each AWS CLI command with `--profile <name>`.
 
-- 今と別のアカウントが要るとき、`list_profiles` で profile を探して `--profile` で読む。サーバーの instructions で伝えているので、ツールが遅延読み込みで説明がまだ読まれていなくても効く。instructions は 3 文で、毎セッションのコンテキストに載る
-- `aws` コマンドが認証エラーで失敗したとき、`login` を呼んで復帰する。ここは説明文で誘導しているのでほぼ自動で起きる
-- 作業前に `auth_status` で先回りするかは、エージェントの判断に任される。確実にしたいならプロジェクトの `CLAUDE.md` や `AGENTS.md` に 1 行書く
+- If the task names an account, use `list_profiles` to find a matching profile and role.
+- Otherwise, prefer `currentProfile` if it appears in the agent’s profile list. This field reflects the server’s inherited `AWS_PROFILE`. It can be absent or refer to a profile in a different config.
+- If a file-backed SSO session expires, call `login` and retry the command. An access denial may instead require a different policy. See the scoped credentials example below.
+
+The server sends these instructions at initialization, even when a client loads tools on demand.
+To check SSO before each task, add this line to your project’s `CLAUDE.md` or `AGENTS.md`.
 
 ```markdown
-- AWS を触る前に awsp の auth_status を呼び、ok でなければ login を呼んでから続ける
+- Before using AWS, call awsp's auth_status. If the target SSO session is listed and its state is not ok, call login for that profile.
 ```
 
-profile の切り替えは人間のシェル関数が行います。MCP からエージェント側の環境変数は変えられないので、
-エージェントは `list_profiles` で得た名前を `aws ... --profile <name>` に渡して使います。
-どの profile を使うか指示が無いときは `currentProfile`(人間がシェルで選んでいるもの)を使うようツールの説明で誘導しています。
-人間用と AI 用で config を分けている場合、`currentProfile` がその config に無い名前のこともあります。
-`currentProfile` が出るのは、エージェントを `awsp <profile>` したシェルから起動したときだけです。デスクトップアプリなどシェル以外から起動すると `AWS_PROFILE` を引き継がないので出ません。
+## Separate configs for humans and AI
 
-## 人間と AI で config を分ける
+awsp honors `AWS_CONFIG_FILE`. Point the agent's environment at a config that contains only read-only roles,
+and the human uses the usual config while the agent uses that one, with the same binary and the same token cache.
 
-awsp は `AWS_CONFIG_FILE` を尊重します。エージェントの環境変数に読み取り専用ロールだけを書いた config を指しておけば、
-人間は通常の config、エージェントはその config、を同じバイナリと同じトークンキャッシュで使い分けられます。
-
-| 起動元 | `AWS_CONFIG_FILE` | 読む config |
+| Started from | `AWS_CONFIG_FILE` | Config read |
 |---|---|---|
-| 自分のシェル | 未設定 | `~/.aws/config` |
-| Claude Code のセッションと `awsp mcp` | `~/.claude/settings.json` の `env` | 例: `~/.aws/config-agent` |
+| Your shell | Unset | `~/.aws/config` |
+| Claude Code sessions and `awsp mcp` | `env` in `~/.claude/settings.json` | e.g. `~/.aws/config-agent` |
 
-読み取り専用の config は `sso_role_name` だけを置き換えたコピーで作れます。
+You can make the read-only config by copying yours and replacing only `sso_role_name`.
 
 ```bash
 sed 's/^sso_role_name *=.*/sso_role_name = ReadOnlyAccess/' ~/.aws/config > ~/.aws/config-agent
@@ -84,30 +81,30 @@ sed 's/^sso_role_name *=.*/sso_role_name = ReadOnlyAccess/' ~/.aws/config > ~/.a
 { "env": { "AWS_CONFIG_FILE": "/Users/you/.aws/config-agent" } }
 ```
 
-いま読んでいる config は `awsp status` の 2 行目と `--json` の `configFile` に出ます。
-SSO のトークンキャッシュは sso-session 名で決まるので、どちらの config でも同じログインが使えます。
+The config currently in use appears on the second line of `awsp status` and in `configFile` of `--json`.
+The SSO token cache is keyed by the sso-session name, so both configs share the same login.
 
-## 読み取り専用のまま、必要なコマンドだけ権限を足す
+## Stay read-only and add permissions only for the commands that need them
 
-エージェントに読み取り専用の config を見せていると、デプロイのような書き込みは人間がやることになります。`awsp scoped` を使うと、既定は読み取り専用のまま、エージェントが 1 コマンドにだけ絞った権限を渡せます。
+If the agent sees a read-only config, writes such as deploys fall to the human. With `awsp scoped`, the default stays read-only while the agent can run a single command with scoped-down permissions.
 
 ```bash
-# エージェントの環境(Claude Code の settings.json の env など)に足す
-AWSP_SCOPED_CONFIG_FILE=~/.aws/config   # 絞る元は人間用の config の同名 profile
+# Add to the agent's environment (e.g. env in Claude Code's settings.json)
+AWSP_SCOPED_CONFIG_FILE=~/.aws/config   # scope down from the same-named profile in the human's config
 ```
 
 ```bash
 awsp scoped --profile prod --policy cfn --set stack=api --reason "deploy api" -- task deploy
 ```
 
-エージェントの `aws` コマンドは今までどおり読み取り専用の config を読み、`awsp scoped` を通したコマンドだけが、人間用の profile をポリシーで絞った認証情報で動きます。何を許すかは `~/.config/awsp/policies/` に置くポリシーで決まり、エージェントのクライアントの許可ルールで `awsp scoped` に確認を挟むこともできます。詳しくは [usage.md](./usage.md) の「絞った認証情報でコマンドを実行する」。
+The agent's `aws` commands keep reading the read-only config. Only commands run through `awsp scoped` get the human's profile credentials, scoped down by a policy. Policies in `~/.config/awsp/policies/` decide what is allowed, and the agent client's permission rules can require confirmation for `awsp scoped`. See "[Run a command with scoped-down credentials](./usage.md#run-a-command-with-scoped-down-credentials)" in usage.md.
 
-これは既定を安全側に倒す仕組みで、同じマシンの人間用 config を読めるエージェントを閉じ込める壁ではありません。
+This makes the default safe. It is not a wall that contains an agent able to read the human's config on the same machine.
 
-## セッション開始時のフック
+## Session start hook
 
-`awsp preflight` は 1 行を返し、失効していれば exit 1 です。SessionStart フックに入れると、失効を作業前にエージェントへ伝えられます。
-MCP の `login` で途中復帰が安くなったので必須ではありません。フックの出力はセッション毎にコンテキストを消費します。
+`awsp preflight` prints one line and exits with code 1 for `error` or `unknown`, and 0 for `ok` or `warning`. Put it in a SessionStart hook to tell the agent about an expiry before work starts.
+It is optional, since MCP `login` makes recovering mid-task cheap. Hook output uses context every session.
 
 ```json
 { "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "awsp preflight 2>/dev/null || true" } ] } ] } }

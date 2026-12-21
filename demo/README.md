@@ -1,57 +1,57 @@
-# awsp デモ動画
+# awsp demo video
 
-`awsp` の紹介デモ動画(1920x1080 / 30fps / 38秒 / 音声なし)を作る Remotion プロジェクト。
-端末・対話 UI・ブラウザ承認カード・チャット画面はすべて React (Remotion) で描いており、実画面のスクショは使っていない。
+A Remotion project that builds the `awsp` intro demo video (1920x1080 / 30fps / 38 s / no audio).
+The terminal, interactive UI, browser approval card, and chat screen are all drawn in React (Remotion). No real screenshots are used.
 
-## レンダー手順
+## Rendering
 
 ```bash
 npm install
-npm run render   # out/awsp-demo.mp4 を書き出す
-npm run stills    # out/still-<秒>s.png (2/8/15/24/32/37s) を書き出す
+npm run render   # writes out/awsp-demo.mp4
+npm run stills    # writes out/still-<sec>s.png (2/8/15/24/32/37s)
 ```
 
-`npm start` で Remotion Studio が起動し、タイムラインを見ながら確認できる。
+`npm start` launches Remotion Studio so you can review along the timeline.
 
-- Node v24 / npm 前提。pnpm は使っていない。
-- ffmpeg は同梱の `@remotion/compositor-*` を使うので別途インストール不要。
-- 出力(`out/`)と `node_modules/` は `.gitignore` 済み。MP4・静止画はリポジトリに含めない。
+- Assumes Node v24 / npm. pnpm is not used.
+- ffmpeg comes from the bundled `@remotion/compositor-*`, so no separate install is needed.
+- The output (`out/`) and `node_modules/` are in `.gitignore`. MP4s and stills are not committed.
 
-## シーン構成と秒数
+## Scenes and timing
 
-| # | 秒 | シーン | 内容 |
+| # | Time | Scene | Content |
 |---|---|---|---|
-| 1 | 0–3s | タイトル | `awsp` ワードマーク(remocn `SoftBlurIn`)+ サブコピーを `MarkerHighlight` でハイライト |
-| 2 | 3–12s | 人間の流れ | `awsp` 型入力 → 対話 UI モック(左: profile 一覧 + 認証状態・残り時間、右: 詳細)→ ↓↓ で `dev` 選択 → Enter → identity カード → `✅ Set AWS_PROFILE=dev` |
-| 3 | 12–19s | 認証 | `awsp status`(State 🔴 error / Remaining `-11h`)→ `awsp login --sso-session corp` → ブラウザ承認カード(remocn `SimulatedCursor` でクリック)→ `✅ AWS SSO Login` カード → 表が 🟢 ok に切り替わる(remocn `ValueSwap`) |
-| 4 | 19–30s | エージェントの流れ(山場) | 左に Claude Code 風チャット、右に MCP の JSON。`auth_status`(error)→ `login`(ブラウザ承認待ち → 承認)→ `aws s3 ls --profile prod` → バケット一覧 |
-| 5 | 30–35s | 設計の要点 | 3 枚のカードが順に登場(remocn アイコン `CodeIcon` / `EyeOffIcon` / `ShieldIcon`) |
-| 6 | 35–38s | 締め | `claude mcp add awsp -- awsp mcp` と `github.com/kagamirror123/awsp` → ワードマークで終了 |
+| 1 | 0–3s | Title | `awsp` wordmark (remocn `SoftBlurIn`) + subtitle highlighted with `MarkerHighlight` |
+| 2 | 3–12s | Human flow | Type `awsp` → interactive UI mock (left: profile list + auth state and time left, right: details) → ↓↓ to select `dev` → Enter → identity card → `✅ Set AWS_PROFILE=dev` |
+| 3 | 12–19s | Auth | `awsp status` (State 🔴 error / Remaining `-11h`) → `awsp login --sso-session corp` → browser approval card (clicked with remocn `SimulatedCursor`) → `✅ AWS SSO Login` card → table switches to 🟢 ok (remocn `ValueSwap`) |
+| 4 | 19–30s | Agent flow (climax) | Claude Code-style chat on the left, MCP JSON on the right. `auth_status` (error) → `login` (waiting for browser approval → approved) → `aws s3 ls --profile prod` → bucket list |
+| 5 | 30–35s | Design highlights | Three cards appear in turn (remocn icons `CodeIcon` / `EyeOffIcon` / `ShieldIcon`) |
+| 6 | 35–38s | Closing | `claude mcp add awsp -- awsp mcp` and `github.com/kagamirror123/awsp` → ends on the wordmark |
 
-フレーム範囲は `src/theme.ts` の `SCENES` に定義している(30fps 換算)。
+Frame ranges are defined in `SCENES` in `src/theme.ts` (at 30fps).
 
-## 使用した remocn コンポーネント
+## remocn components used
 
-`https://remocn.dev/r/<name>.json` の registry API から取得し、`src/components/remocn/` にそのまま配置(一部は背景色やインポートパスのみ調整、ファイル冒頭にコメントで明記)。
+Fetched from the registry API at `https://remocn.dev/r/<name>.json` and placed as-is in `src/components/remocn/` (a few have only the background color or import paths adjusted, noted in a comment at the top of the file).
 
-- `soft-blur-in` — ワードマークのブラーリビール(タイトル/締め)
-- `marker-highlight` — サブコピーのハイライト(タイトル)
-- `mask-reveal-up` — 各シーン左上のラベル(`SceneLabel`)。`align` prop を追加(既定は upstream と同じ `center`)
-- `staggered-fade-up` — 締めの URL 表示
-- `simulated-cursor` — ブラウザ承認カードのクリック演出
-- `value-swap` — `awsp status` の State / Remaining の切り替え
-- `caret` — 端末のタイプ入力カーソル点滅
-- `icon-code` / `icon-eye-off` / `icon-shield`(+ 共有ライブラリ `icons-core`)— 設計の要点カードのアイコン
+- `soft-blur-in` — blur reveal of the wordmark (title / closing)
+- `marker-highlight` — subtitle highlight (title)
+- `mask-reveal-up` — label at the top left of each scene (`SceneLabel`). Adds an `align` prop (defaults to `center`, same as upstream)
+- `staggered-fade-up` — URL display in the closing
+- `simulated-cursor` — click effect on the browser approval card
+- `value-swap` — State / Remaining switch in `awsp status`
+- `caret` — blinking cursor while typing in the terminal
+- `icon-code` / `icon-eye-off` / `icon-shield` (+ the shared library `icons-core`) — icons on the design highlight cards
 
-`npx shadcn@latest add @remocn/<component>` は `components.json` 作成の確認プロンプトが対話専用で、この環境(非 TTY)では応答できず自動化できなかった。
-そのため registry の JSON をそのまま取得してファイルを配置している(内容は CLI が生成するものと同一)。
+`npx shadcn@latest add @remocn/<component>` asks for confirmation before creating `components.json`, and that prompt is interactive only. It cannot be answered in this environment (non-TTY), so it could not be automated.
+The registry JSON was therefore fetched directly and the files placed by hand (the content is identical to what the CLI generates).
 
-remocn の「シーン全体を差し替えるトランジション」系コンポーネントはテキスト差し替え用(1つのフレーズを別のフレーズに置き換える用途)で、
-シーン間の切り替えには使えなかったため、シーン間はすべて `useCurrentFrame()` / `interpolate()` による自前のフェード(`SceneFade`)にしている。
+remocn's "replace the whole scene" transition components are for swapping text (replacing one phrase with another),
+and could not be used between scenes. All scene transitions are a custom fade (`SceneFade`) built with `useCurrentFrame()` / `interpolate()`.
 
-## その他の構成
+## Other structure
 
-- `src/components/` — 端末ウィンドウ・identity カード・status 表・対話 UI モック・ブラウザ承認カード・チャット部品など自作コンポーネント
-- `src/scenes/` — 6 シーンの実装
-- `src/theme.ts` — 配色(`internal/ui/palette.go` の ANSI パレットに準拠)とフレーム範囲
-- 表示している profile 名・アカウント ID・ARN 等はすべてダミー(`123456789012` / `you@example.com`)。実際の値は使っていない
+- `src/components/` — custom components: terminal window, identity card, status table, interactive UI mock, browser approval card, chat parts, and more
+- `src/scenes/` — the six scenes
+- `src/theme.ts` — colors (following the ANSI palette in `internal/ui/palette.go`) and frame ranges
+- All profile names, account IDs, ARNs, and similar values shown are dummies (`123456789012` / `you@example.com`). No real values are used.

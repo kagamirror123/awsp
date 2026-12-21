@@ -1,174 +1,169 @@
-# awsp 設計ドキュメント: AI ネイティブ化
+# awsp design decisions
 
-状態: 2026-09-16 の設計に基づく実装済み。2026-09-18 のレビュー修正と D24〜D37 を反映。設計の正典はこのファイル。
-確定した項目は「決定事項」へ、退けた案は「却下した案」へ移し、理由を必ず残す。
+This document records the decisions behind awsp, including the alternatives we rejected and why.
 
-## 1. 目的
+## 1. Purpose
 
-awsp を「人間がシェルで切り替える手」に加えて、
-「コーディングエージェントが AWS を触る前に呼ぶ道具」にする。
+awsp lets people switch AWS profiles in their shell. Its MCP server lets agents answer four questions before they use AWS.
 
-エージェントが必要とするのは次の 4 つ。
+1. Is the SSO session valid?
+2. Which profile has the account and role I need?
+3. Which identity does AWS see for that profile?
+4. If the session has expired, how can I start a login and confirm that the user approved it?
 
-1. いま SSO セッションは有効か(作業開始時に知りたい)
-2. どんな profile があり、どの account / role を指すか
-3. ある profile で叩いたとき自分は誰か
-4. 失効していたらログインを起こし、人の承認を待って完了を確認する
+## 2. Background
 
-## 2. 背景
+Over 60 days, awsp’s predecessor, authdoc, ran 1,230 preflight checks, detected 157 expired sessions, and ran 12 repairs.
+Most of its value came from checking sessions when work began. The author cancelled the separate menu bar app, awsee, on 2026-09-16 and moved those checks into awsp.
 
-- authdoc の 60 日実績: preflight 1230 回 / 失効検知 157 回 / fix 12 回。
-  価値は「作業開始時の失効検知」に集中し、常駐 GUI 固有の価値は薄かった
-- 2026-09-16 にメニューバーアプリ awsee を中止し、awsp の AI ネイティブ化に舵を切った
-- 出典: 作者の作業記録(前身ツール authdoc の運用実績と、メニューバーアプリ案の中止判断)
+## 3. Principles
 
-## 3. 原則
+- A public, general-purpose tool. Do not embed any specific person's config file names or role names.
+- Never put token values or credentials in output, logs, or MCP results. Save them only at login, to the AWS CLI-compatible sso/cache (never for sessions stored in AWS Credential Daemon; D42). State checks use expiresAt and whether a refreshToken exists, and never expose token values that were read.
+- Use local files for status checks and profile lists. Identity checks, login, and issuing scoped credentials can contact AWS.
+- Error messages include the next command to run.
 
-- 公開の汎用ツール。特定個人の config ファイル名や role 名を埋め込まない
-- トークン値・credentials を出力・ログ・MCP の結果に載せない。ログイン時のみ AWS CLI 互換の sso/cache に保存する(AWS Credential Daemon に預けたセッションには保存しない。D42)。状態確認は expiresAt と refreshToken の有無を使い、読み取ったトークン値は公開しない
-- 状態確認はローカルファイルのみでネットワークを使わない。ネットワークは whoami と login だけ
-- エラー文には次に打つコマンドを含める
+## 4. Decisions
 
-## 4. 決定事項
-
-| # | 項目 | 決定 | 理由 |
+| # | Topic | Decision | Reason |
 |---|---|---|---|
-| D1 | 提供形態 | CLI と MCP サーバー(stdio)の 2 出口。同じ Go 関数を共有 | SessionStart フックは CLI しか呼べない。エージェントの通常利用は型付きツールのほうが発見性と構造化で勝る |
-| D2 | MCP ツール | auth_status / list_profiles / whoami / login の 4 つ | エージェントの要求(§1)と 1 対 1 |
-| D3 | login の方式 | ブロック方式。人の承認完了まで待ち、STS で再確認して返す | 「login を 1 回呼ぶ → 続き」で流れが閉じる。authdoc の fix も同方式で 12 回成立 |
-| D4 | login の作法 | ローカルで期限内なら profile 指定時は STS で確認し、認証エラーなら再ログインする / 待ち上限を awsp 自身が持つ / 上限超過時はフローを止めず pending として URL とコードを返す / 進行中の二重起動は合流 | クライアント側タイムアウトとの二重管理を避け、再試行を可能にする。D12 でフローが in-process になったので「子プロセスを殺す」は不要になり、認可フローの期限までは再呼び出しが同じフローに合流できる(2026-09-16 実装時に改訂)。CLI ではプロセス終了と共にフローも終わる |
-| D5 | AWS_CONFIG_FILE | 尊重する。現状の `~/.aws/config` 固定を廃止 | エージェントセッションは別 config を向いている。今は `awsp list` が人間用 config を返す |
-| D6 | 出力契約 | JSON に schemaVersion。MCP ツールは outputSchema 付き | モデルが読む出力なので契約を明示し、変更を検知可能にする |
-| D7 | preflight | CLI のみ。1 行・装飾なし・exit code。ローカル判定 | SessionStart フック用。authdoc の状態モデルを移植 |
-| D8 | 描画 | Lip Gloss v2 に一本化。ヘルプとエラーは Fang。TUI は Bubble Tea v2 | pterm / go-pretty / lipgloss の 3 本立てを解消 |
-| D9 | TUI | 一覧行に認証状態と現在値の印を載せる。詳細には認証情報取得時刻を表示する。**2026-09-25 改訂**: 一覧行の残り時間は外した(D34) | 選ぶ時点で「使えるか」が見える。残り時間はアクセストークンの残りで、同じ sso-session の profile には同じ値が並ぶだけだった |
-| D10 | 非 TTY | stdin が端末でなければ TUI を出さず、次のコマンドを含むエラーで終わる | エージェントが誤って対話 UI を起こしても固まらない |
-| D11 | 切り替え | AWS_PROFILE の切り替えは人間用のシェル関数(D24)に残す。エージェントは list_profiles で名前を知り `--profile` を付けて叩く | MCP からエージェントの Bash の環境変数は変えられない |
-| D12 | SSO ログインの実装 | aws CLI の exec をやめ、SDK(ssooidc)で **Authorization Code + PKCE**(localhost へのリダイレクト)を Go で持つ。CLI 互換の `~/.aws/sso/cache` を書く。人間の `awsp login` も同じ実装。device code は `--use-device-code` の opt-in として残す | URL とコードが構造化で取れ、D4 が素直に実装できる。更新前は保守負荷を理由に CLI へ委譲していた(`internal/awscli/client.go`)が、当時は自前実装の便益がゼロだった。要件が変わったので覆す。条件: 「awsp が書いたトークンで `aws sts get-caller-identity` が通る」検証を手順に残す。**2026-09-16 改訂**: 当初は device code を採用したが、作者の Identity Center では公式 CLI の `--use-device-code` でも承認画面で「サインイン認証情報を確認できませんでした」と弾かれ、device code の grant 自体が通らないと判明。CLI 既定と同じ PKCE に切り替えた。OIDC クライアント登録は追加のキャッシュ管理を避けるため毎回新規に行う。登録 URI はポートなしであり、再利用は技術的には可能。**2026-11-11 追記**: device code が弾かれた本当の原因は grant ではなく、IPv4 の OIDC エンドポイントと dual-stack の ACS URL の食い違いだった(D37) |
-| D13 | login の待ちと通知 | 待ち上限は開始処理を含めて既定 5 分、フラグで変更可。登録・開始 API には別途 30 秒の上限を設ける。MCP では開始待ちのまま呼び出し期限を迎えた場合も pending (phase=starting、URL なし) を返す。認可 URL が確定した後は phase=authorizing。共有処理はサーバーの寿命と認可期限、最大 15 分で終了する。MCP では進行通知で認可 URL を流す(PKCE ではコードは無い。device code 時だけ userCode が付く)。ブラウザ起動に失敗したら認可 URL を結果に入れて即返し(pending)、フローはサーバー内で継続、次の login 呼び出しが合流してブロックする | 進行通知を表示しないクライアントでも人に URL が届く |
-| D14 | 判定単位 | sso-session 単位。config に複数あれば全部判定し、1 つでも error なら overall は error | profile は同じ session を共有するので profile 単位は冗長 |
-| D15 | 読み取り専用 config の派生生成 | **2026-09-16 に撤回し却下へ**(§5 参照) | — |
-| D16 | TTY 別の状態ファイル | やらない | ps 方式は不可と実測済み。需要が出てから |
-| D17 | TUI の骨格 | 幅 96 文字以上では左一覧・右詳細、狭い端末では縦配置。詳細は PgUp/PgDn でスクロールし、画面内に収める | 使い慣れた形を壊す理由がない |
-| D18 | 失効後の猶予 | 既定 8 時間、`--grace` で変更可 | IAM Identity Center のセッション期間の既定が 8 時間で、refreshToken はその期間内だけ使える。キャッシュにはセッション終端が無いので expiresAt からの推定で代用する |
-| D19 | コマンド名 | `status` / `preflight` / `whoami` / `login` / `mcp`。`current` と `list` は残す | 既存利用者の手癖を壊さない |
-| D20 | 配布 | goreleaser 継続。Homebrew tap は D28 で追加。MCP 登録は README に `claude mcp add awsp -- awsp mcp` を書き、生成コマンドは作らない | 登録は 1 行で済む |
-| D21 | SessionStart フック | 作者環境では使わない。`awsp preflight` は使いたい人向けの CLI として残す | セッション毎にフック出力がコンテキストを消費するのが無駄。MCP の `login` で途中失効からの復帰が 1 呼び出し + ブラウザ 1 クリックになったので、開始時に先回りする価値が下がった(2026-09-16)。フックは authdoc のものを削除済み |
-| D22 | 表の幅 | 人間向けの表は端末幅(非 TTY なら COLUMNS、無ければ 120)に収める。優先度の低い列から落とし、それでも超えれば折り返す。ID 系の列は「…」で切る。一覧の中身(profile 名の列挙など)は件数にして表に入れない | 内容が長いと表が崩れ、読めなくなる(2026-09-16 に status の Profiles 列で実害)。表は概観、詳細は別コマンドか JSON |
-| D23 | ログインのやり直し | CLI に `awsp login --force` を足す(有効でもログインし直す)。MCP の `login` には出さない | 画面や挙動を確認したいときに手段が無かった。エージェント側に出さないのは、有効なのにブラウザを開かせる操作を自律的に選ばせたくないため(D4 の「有効なら即返す」を MCP では守る) |
-| D24 | シェル連携 | `awsp init` は zsh / bash / fish の 3 つ。`--shell` は値なしで posix(export / unset)、`--shell=fish` で fish 構文(`set -gx` / `set -q ...; and set -e -g`)。fish 向けの出力は各行を `;` で終える | `completion` が 4 シェル対応なのに切り替え本体が zsh 専用なのは公開ツールとして目立つ穴。bash は zsh と同じ関数で動く。fish は `export` / `unset` を持たないので構文を分ける。行末の `;` は fish が command substitution を行のリストにし eval が空白で連結するため。PowerShell は D25 で Windows を外すので作らない(2026-09-18) |
-| D25 | Windows | ビルド対象から外す(darwin / linux の amd64 / arm64 のみ) | ブラウザ自動起動が未実装、シェル連携が無く、作者に検証環境も無い。動かないバイナリを配るより正直に外す。需要が出たら `BROWSER` 環境変数の尊重と PowerShell 連携を揃えて戻す(2026-09-18) |
-| D26 | 依存更新の自動リリース | GitHub Actions の更新は Dependabot が週次で PR を作り、必須 CI の成功後に自動マージする。Go の更新は D39。平日 10〜18 時（日本時間）に毎時、main の先頭が未タグで、作者が Dependabot または件名が `chore(deps): ` で始まれば、全タグの最大版から patch を上げる | `GITHUB_TOKEN` 経由のマージやタグ作成では次の push ワークフローが起動しないため、定期実行から release.yml を呼ぶ。過去に main 以外にもタグが付いたため、全タグを調べる |
-| D27 | SBOM | goreleaser の `sboms` で syft を使い、アーカイブごとに SPDX JSON を Release へ添付 | 公開バイナリの依存の証跡。設定 2 行と syft のインストール 1 ステップで済む。成果物の署名(cosign keyless)は未着手。Rekor の公開ログに記録が残る運用なので需要が見えてから(2026-09-18) |
-| D28 | Homebrew tap | goreleaser の `homebrew_casks` で `kagamirror123/homebrew-tap` に cask を自動生成・push。`brew install --cask kagamirror123/tap/awsp`。未署名バイナリなので post-install で quarantine 属性を外す(`hooks.post.install_steps` で `postflight_steps` を出す。Homebrew が非推奨にした `postflight` は使わない)。Linux は Releases の curl のまま | goreleaser は v2.10 以降 `brews`(formula)を非推奨にし、バイナリ配布は cask を推奨している。cask は macOS 専用だが awsp の利用者は macOS が主で、Linux に Homebrew を入れている人はまれ。tap への push は GITHUB_TOKEN では届かないので fine-grained PAT を Secrets に置く(2026-09-18) |
-| D29 | profile 名の補完 | `awsp` / `login` / `whoami` の位置引数に Cobra の ValidArgsFunction で config の profile 名を返す。補完スクリプトはリリース時に生成して tar.gz と cask に同梱する(Homebrew が zsh の `awsp.zsh` を `_awsp` に改名する)。シェル関数は `__complete` / `__completeNoDesc` を素通しする | 十数個の profile 名を正確に打つのは負担で、TUI を開くより `awsp de<Tab>` のほうが速い。読むのは config だけでネットワークは使わない。`(unset)` は括弧の補完エスケープが読みにくいので候補に入れない。素通しを忘れると関数が補完呼び出しを切り替えと誤解して `--shell` を付ける(2026-09-19) |
-| D30 | currentProfile | `list --json` と MCP の `list_profiles` に `currentProfile`(プロセスの `AWS_PROFILE`)を載せる。MCP サーバーは起動元シェルの環境を引き継ぐので、それが人間の選択になる。ツール説明で「指示が無ければこれを使う」と誘導する。schemaVersion は 1 のまま(任意フィールドの追加) | エージェントは D11 で切り替えを持たず、どの profile で叩くべきかを推測か質問で決めていた。人間の選択を 1 フィールドで伝えれば往復が減る。人間用と AI 用で config を分けている場合はこの config に無い名前になり得るので、その旨を説明に書く(2026-09-19)。**制約(2026-09-25)**: 効くのはエージェントをそのシェルから起動したときだけ。デスクトップアプリなどシェル以外から起動したエージェントは `AWS_PROFILE` を持たないので出ない。作者の 9/16 以降のセッションは全部これで一度も出ていないが、エージェントは依頼内容や貼られたプロンプトから profile を選べていたので足さない |
-| D31 | コンソールを開く | `awsp console [profile] [url]`。IAM Identity Center のアクセスポータルの deep link(`<start_url>/#/console?account_id=…&role_name=…[&destination=…]`)を組んでブラウザで開く。profile 省略時は AWS_PROFILE。destination は https の AWS コンソール(`*.aws.amazon.com` / `*.amazonaws.com` 系)に限る。`--no-browser` と `--json` あり。MCP には出さない | awsee を中止したとき「GUI に残る価値はコンソール deep link だけ」と判断した、その 1 点を CLI に持つ。ターミナルで使っている profile のままコンソールへ移れる。Slack やチケットのコンソール URL はサインイン中のアカウントに飛ぶので、destination で正しいアカウントに向ける。URL を組んで開くだけでトークンに触れず、ネットワークも使わない。エージェントにブラウザを開かせる用途は無いので MCP ツールにしない。SSO を使わない profile は federation(GetSigninToken に認証情報を送る)が要るので対象外(2026-09-19) |
-| D32 | MCP サーバーの instructions | initialize で短い利用方針を返す。内容は「profile ごとに別の account / role に届く。今と別のアカウントが要るときは list_profiles で profile を探し、`--profile` を付けて aws CLI で読む。届かないと結論したり、人に読み取りを頼んだりしない」と「失効していれば login」の 2 点だけ | 2026-09-18 に、1 アカウント固定の別 MCP サーバー(指示文で aws CLI を使わないよう求める)を先に使ったエージェントが「このアカウントにしか繋がっていない」と人に読み取りを頼み、指摘されるまで list_profiles を呼ばなかった。Claude Code はツールを遅延読み込みにするので、ツールの説明は検索するまで読まれない。instructions はツールが遅延でも毎セッション読まれる。代償は毎セッション約 70 トークンで、D21 と同じ種類のコストになる。固定の短文で、人の手を止めた失敗を防げるので受け入れる(2026-09-25) |
-| D33 | カードの幅 | 切り替え後・`current`・`whoami`・`console`・`login` のカードは、端末幅に収まるときだけ枠を付け、はみ出すときは枠を外して字下げだけで出す。切り替え後と `login` のカードは ARN を載せず、ARN から取り出したロール名(IAM Identity Center のロールは許可セット名)と UserId を載せる。ARN は `current` / `whoami` / `--json` で見る | 枠の幅は最長行で決まり、ARN やコンソール URL で 133〜137 桁になっていた。それより狭い端末では全行が折り返して枠が割れる。枠の中で折り返すと ARN や URL に罫線が混ざってコピーもクリックもできなくなるので、はみ出すときは枠を外して端末の折り返しに任せる。一番よく見る切り替え後のカードは ARN を外すと 60 桁ほどになり、たいていの端末で枠が残る(2026-09-25) |
-| D34 | 残り時間の出し方 | 自動更新が効く(名前付き sso-session で refreshToken がある)とき、ok の表示に残り時間を出さない。`status` / `auth_status` / `preflight` の要約は「有効(自動更新あり)」、`status` 表の Remaining は「自動更新」。TUI の一覧行と `list` 表の残り時間は外す。自動更新が効かない legacy 形式などは従来どおり残り時間を出す。JSON は `expiresAt` / `remainingSeconds` を残し、任意フィールド `autoRefresh` を足す(schemaVersion は 1 のまま) | 残り時間はアクセストークン(1 時間)の残りで、SDK / CLI が refreshToken で取り直すので、ok ならいつ見ても 1 時間弱になる。「あと何分でログインし直し」と読めてしまう。2026-09-18 に「残り 35m」と出たあと 8 時間使えた。本当の期限(セッション終端)はキャッシュに無い(Q12)。TUI では全 profile の右に同じ値が並んで邪魔だった(2026-09-25) |
-| D35 | 別のプロセスのログインを拾う | 承認待ちの間、トークンキャッシュを 2 秒おきに読み直す。待ち始める前と違う有効なトークンが書かれたら、自分の承認を待たずにそれを使って返す。`--force` では読み直さない | D4 の合流は同じプロセスの中だけで、エージェントのセッションごとに `awsp mcp` は別のプロセスになる。2026-10-27 に 2 つのセッションが 1 分半違いで login を呼んでタブが 2 つ開き、作者が後のほうを承認すると、先のセッションは自分のタブの承認だけを待ち続けて 10 分で失敗した。キャッシュは CLI 互換なので、誰が書いたトークンでも SDK / CLI はそのまま使える。読むのは expiresAt と refreshToken の有無だけ(§3)。2 本目のタブを開かないようプロセス間でフローを 1 本にまとめる案は、落ちたプロセスのロックの後始末が増えるわりに、防げるのは承認しないタブが 1 つ残ることだけなので採らない。`--force` は画面や挙動を確かめるためのやり直しなので、ほかの更新で終わらせない(2026-11-09) |
-| D36 | 期限切れ後の login | 期限切れでも refreshToken があれば、login はブラウザを開く前に SDK / CLI と同じ更新(`ssocreds.SSOTokenProvider`)を試し、できたらそのトークンで返す。だめならこれまでどおりブラウザで承認を求める。warning の案内は「使用時に自動更新を試みる」から「login を実行」に変え、MCP の説明でも ok 以外は login を呼ぶよう伝える。Q10 はこれで決定 | 2026-10-14〜10-26 に warning が 5 回出て、5 回とも自動更新に失敗した。エージェントは案内どおり aws を先に叩いて失敗し、それから login を呼んでいた。warning は D18 の推定で、セッション終端はキャッシュに無い(Q12)ので当てにならない。かといって warning で login を呼ばせると、更新できる場面でもブラウザの承認を求めることになり、D23 に反する。login が先に更新を試せば、エージェントには「ok 以外は login」とだけ伝えれば足りる。猶予を超えた error でも refreshToken があれば試す。Identity Center のセッション期間を 8 時間より長くしている組織では更新が効くためで、失敗しても API 1 回分で済む(2026-11-10) |
-| D37 | dual-stack の Identity Center | アクセスポータルの URL が `*.app.aws` なら、OIDC の API と認可 URL の両方を dual-stack のエンドポイント(`oidc.<region>.api.aws`)にする。`AWS_USE_DUALSTACK_ENDPOINT` があればそれに従う。dual-stack にするのは OIDC だけで、SDK のほかの呼び出し(STS など)は変えない | 2026-11-10 から、IPv4 の `oidc.<region>.amazonaws.com` で認可を始めると、Identity Center が SAML 要求に IPv4 の ACS URL(`<region>.signin.aws/...`)を入れるようになった。Google Workspace の SAML アプリは ACS URL を 1 つしか持てず、dual-stack の `<region>.sso.signin.aws/...` だけを登録しているので、Google が要求を弾き、ブラウザに「サインイン認証情報を確認できませんでした」と出る。それまでは認可がアクセスポータル(`*.app.aws`)を経由していたので通っていた。ポータルに先にサインインしておくと SAML を通らないので通る(11/10 15:02 の成功はこれ)。aws CLI にも同じ報告がある(aws/aws-cli#10507、#10834)。9/16 に device code が弾かれたのも同じ原因(D12)。`*.app.aws` のポータルは dual-stack に移した印で、そのとき IdP も dual-stack の ACS URL に替えている。issuer URL 形式の start URL など URL から分からない場合のために環境変数で上書きできるようにした。SDK 全体に dual-stack を広げると、dual-stack が無いサービスやリージョンで壊れうるので OIDC だけに絞る(2026-11-11) |
-| D38 | 絞った認証情報でコマンドを実行する | `awsp scoped --profile <p> --policy <名前\|パス> --reason <用途> -- <コマンド>`。STS の GetScopedCredentials で profile の認証情報にポリシーを重ね、`--` の後ろのコマンドにだけ環境変数で渡す。ポリシーは `~/.config/awsp/policies/<名前>.json` かパスで、中身は利用者が置く(awsp は持たない)。`always.json` があれば必ず 1 層目に重ねる。`{{key}}` は `--set key=value` で置き換え、値は英数字と一部の記号に限る。元の認証情報を取る config は `--source-config` か `AWSP_SCOPED_CONFIG_FILE` で `AWS_CONFIG_FILE` と別にできる。既定の期限は 15 分。`--reason` は必須で CloudTrail の発行イベントに残る(STS が Latin-1 までしか受けないので ASCII に限る)。認証情報は出力しない | エージェントの既定を読み取り専用にしたまま、書き込みが要る 1 コマンドにだけ、絞った権限を渡せる。境界は認証情報そのもので、ツール側の deny ではない(§5 の「書き込み禁止ロジック」とは別)。ポリシーの中身は利用者の環境に依存するので §3 の原則どおり埋め込まない。絞った認証情報は個別に失効できないので短い期限を既定にする | 本セッション(2026-11-21) |
-| D39 | Go モジュールと Go 本体の更新 | 毎週月曜 10 時（日本時間）に手元の deps-update が公開後 3 日を過ぎた版を選ぶ。`task check` と `task build` の成功後、件名を `chore(deps): ` で始めて main に直接 push する | 他の個人リポジトリと同じ検証手順を使い、D26 の自動リリース対象を件名で識別する |
-| D40 | 開発ツールの版 | gofumpt・goimports・golangci-lint・goreleaser の版は mise.toml の [tools] に置く。手元は `mise install`、CI は mise-action で同じ版を入れ、go も mise.toml の版を使う。release も go は mise.toml の版を使い、キャッシュは復元しない。Taskfile の `tools` と版の固定はやめた | 版を Taskfile と ci.yml の 2 か所に固定していて、週 1 回の依存の更新(D39)では上がらなかった。2026-12-06 に go を 1.27 に上げると、golangci-lint v2.10.1 が go 1.27 の標準ライブラリを読めずに型の検査で落ちた。mise.toml に置けば、依存の更新が冷却期間つきで上げ、mise が配布物を検証し、CI と手元の版がそろう(それまで CI は go.mod の go 1.26.7、手元は mise の 1.26.0 だった)。golangci-lint は公式が go install より配布物のバイナリを勧めている。Taskfile の `tools` は入っていれば入れ直さなかったので、版を上げても手元に古い版が残っていた(2026-12-06) |
-| D41 | 使われない `--set` | 重ねるポリシーのどれにも `{{key}}` が無い `--set key=...` はエラーにし、認証情報を発行しない | 黙って捨てると、ポリシーの取り違えに発行の時点で気づけない。2026-12-09 に作者の環境で、Athena のプリセットを結果の置き場を S3 に持つかどうかで 2 つに分けた。古い `--set results=...` を付けたまま置き場の無い方で発行すると、権限が足りないことに Athena の実行の途中で初めて気づく |
-| D42 | AWS Credential Daemon に預けた SSO | `[sso-session]` の `credential_storage = daemon`、またはそのセッションを使う profile の `credential_daemon` があれば、そのセッションは daemon が持つと判定する(legacy 形式は profile の `credential_daemon`)。判定は `awsconfig.SSOSession.Daemon` の 1 か所に置く。預けたセッションは status / preflight / auth_status の対象から外し、list は `daemon`、TUI は 🔐 を表示する。login(CLI / MCP の明示、`current` と切り替えの自動)はキャッシュを読む前に断り、`aws sso login` を案内する。切り替えは SDK で確かめずに続け、`current` / `whoami` は `aws sts get-caller-identity` を案内する。`credential_process` だけの profile は SDK に任せ、awsp はコマンド文字列を持たない。新しいコマンド・依存・JSON の項目は足さない | daemon に預けると、トークンは `~/.aws/sso/cache` に書かれない。awsp がログインすると、預けた選択に反して平文のトークンをファイルに残す。AWS SDK for Go(v1.34 時点)は `credential_daemon` を読めず、`credential_process` より `sso_session` を先に使うので、SDK で確かめると、預ける前に残ったトークンで答えるか、失効と誤って判断する。`credential_storage = file` に戻しても、AWS CLI が profile の `credential_daemon` を消すのは次のサインインなので、それまでは daemon とみなす(2026-12-21) |
-| D43 | 本人とエージェントの変更 | 手元で検証して main に直接 push する。外部からの PR と Dependabot の必須 CI は維持する | 個人の変更に PR 作成とマージの手順を挟まず、既存の管理者権限で反映できる。リリースは main と origin/main の一致を確認する `task release-tag` を使う（2026-12-21） |
+| D1 | Delivery | Two exits, a CLI and an MCP server (stdio), sharing the same Go functions | A SessionStart hook can only call a CLI. For normal agent use, typed tools win on discoverability and structure |
+| D2 | MCP tools | Four: auth_status / list_profiles / whoami / login | One-to-one with what agents need (§1) |
+| D3 | login style | Blocking. Waits until the human approves, re-checks with STS, then returns | "Call login once → continue" closes the loop. authdoc's fix worked the same way, 12 times |
+| D4 | login conventions | If locally unexpired and a profile is given, confirm with STS and log in again on an auth error / awsp owns the wait limit itself / past the limit, keep the flow running and return pending with the URL and code / a second start while one is in progress joins it | Avoids managing timeouts twice alongside the client, and makes retries possible. Since D12 moved the flow in-process, "kill the child process" is no longer needed, and a repeat call can join the same flow until the authorization expires (revised during implementation on 2026-09-16). In the CLI the flow ends with the process |
+| D5 | AWS_CONFIG_FILE | Honor it. Drop the current hardcoded `~/.aws/config` | Agent sessions point at a different config. Today `awsp list` returns the human's config |
+| D6 | Output contract | schemaVersion in JSON. MCP tools have an outputSchema | Models read this output, so make the contract explicit and changes detectable |
+| D7 | preflight | CLI only. One line, no styling, exit code. Judged locally | For SessionStart hooks. Ports authdoc's state model |
+| D8 | Rendering | Lip Gloss v2 only. Help and errors via Fang. TUI via Bubble Tea v2 | Ends the three-way split of pterm / go-pretty / lipgloss |
+| D9 | TUI | List rows show auth state and a marker for the current profile. Details show the credential fetch time. **Revised 2026-09-25**: removed the time left from list rows (D34) | You can see "is it usable" at the moment of choosing. The time left was the access token's, so profiles in the same sso-session just repeated the same value |
+| D10 | Non-TTY | If stdin is not a terminal, skip the TUI and exit with an error that includes the next command | An agent that starts the interactive UI by mistake does not hang |
+| D11 | Switching | Leave switching AWS_PROFILE to the human's shell function (D24). Agents learn names from list_profiles and call with `--profile` | MCP cannot change environment variables in the agent's Bash |
+| D12 | SSO login implementation | Implement **Authorization Code + PKCE** with a localhost redirect using the Go SDK’s `ssooidc` client. Write the CLI-compatible `~/.aws/sso/cache`. The human's `awsp login` uses the same code. Keep device code as an opt-in via `--use-device-code` | The URL and code come back structured, so D4 is straightforward. Before this, login was delegated to the CLI to save maintenance (`internal/awscli/client.go`); back then an in-house implementation had zero benefit. The requirements changed, so that decision is reversed. Condition: keep a step that verifies "`aws sts get-caller-identity` works with a token awsp wrote". **Revised 2026-09-16**: device code was adopted first, but on the author's Identity Center even the official CLI's `--use-device-code` was rejected on the approval screen with "Sign-in credentials could not be verified" (translated), and it turned out that the device code grant itself did not go through. Switched to PKCE, the CLI default. The OIDC client is registered fresh every time to avoid managing another cache. The registered URI has no port, so reuse is technically possible. **Added 2026-11-11**: the real cause of the device code rejection was not the grant but a mismatch between the IPv4 OIDC endpoint and the dual-stack ACS URL (D37) |
+| D13 | login wait and notifications | The wait limit is 5 minutes by default, including start-up, and can be changed with a flag. Registration and start API calls have their own 30-second limit. In MCP, if the call deadline arrives while still starting, it also returns pending (phase=starting, no URL). Once the authorization URL is known, phase=authorizing. The shared work ends with the server's lifetime, the authorization expiry, or at most 15 minutes. In MCP, progress notifications carry the authorization URL (PKCE has no code; only device code adds a userCode). If the browser fails to open, put the authorization URL in the result and return at once (pending); the flow continues in the server, and the next login call joins and blocks | The URL reaches the human even on clients that do not display progress notifications |
+| D14 | Unit of judgment | Per sso-session. If the config has several, judge them all; if any is error, overall is error | Profiles share a session, so judging per profile is redundant |
+| D15 | Deriving a read-only config | **Withdrawn on 2026-09-16 and moved to rejected** (see §5) | — |
+| D16 | Per-TTY state file | Not doing it | The ps approach was measured and does not work. Wait for demand |
+| D17 | TUI layout | At 96 columns or wider, list on the left and details on the right; stacked on narrow terminals. Details scroll with PgUp/PgDn and stay on screen | No reason to break a familiar layout |
+| D18 | Grace after expiry | 8 hours by default, changeable with `--grace` | IAM Identity Center's default session duration is 8 hours, and the refreshToken works only within it. The cache has no session end, so it is estimated from expiresAt |
+| D19 | Command names | `status` / `preflight` / `whoami` / `login` / `mcp`. Keep `current` and `list` | Do not break existing users' habits |
+| D20 | Distribution | Keep goreleaser. Homebrew tap added in D28. For MCP registration, document `claude mcp add awsp -- awsp mcp` in the README; do not build a generator command | Registration is one line |
+| D21 | SessionStart hook | Not used in the author's environment. Keep `awsp preflight` as a CLI for those who want it | Hook output uses context every session, which is wasteful. MCP `login` turned recovery from a mid-task expiry into one call + one browser click, so checking up front is worth less (2026-09-16). The authdoc hook has been removed |
+| D22 | Table width | Human-facing tables fit the terminal width (COLUMNS on a non-TTY, 120 if unset). Drop the lowest-priority columns first; if it still overflows, wrap. Truncate ID columns with "…". Put counts in the table instead of lists (such as profile names) | Long content breaks the table until it is unreadable (it happened with the status Profiles column on 2026-09-16). Tables are an overview; details belong to another command or JSON |
+| D23 | Redoing login | Add `awsp login --force` to the CLI (logs in again even when valid). Do not expose it in MCP `login` | There was no way to re-check the screens and behavior. It stays out of the agent side so an agent never chooses on its own to open the browser while the session is valid (MCP keeps D4's "return at once if valid") |
+| D24 | Shell integration | `awsp init` supports zsh / bash / fish. `--shell` with no value means posix (export / unset); `--shell=fish` means fish syntax (`set -gx` / `set -q ...; and set -e -g`). Each line of the fish output ends with `;` | With `completion` supporting four shells, a zsh-only switcher was a visible gap for a public tool. bash runs the same function as zsh. fish has no `export` / `unset`, so its syntax is separate. The trailing `;` is needed because fish turns command substitution into a list of lines and eval joins them with spaces. No PowerShell, since D25 drops Windows (2026-09-18) |
+| D25 | Windows | Drop it from the build targets (darwin / linux, amd64 / arm64 only) | Browser auto-open is not implemented, there is no shell integration, and the author has no environment to verify. Dropping it honestly beats shipping a binary that does not work. If demand appears, bring it back together with honoring the `BROWSER` environment variable and PowerShell integration (2026-09-18) |
+| D26 | Automatic releases for dependency updates | Dependabot opens weekly PRs for GitHub Actions updates, which merge automatically after the required CI passes. Go updates are D39. Hourly on weekdays from 10:00 to 18:00 JST, if the head of main is untagged and its author is Dependabot or its subject starts with `chore(deps): `, bump the patch version from the highest of all tags | Merges and tags created through `GITHUB_TOKEN` do not trigger the next push workflow, so a scheduled run calls release.yml. Tags were once placed off main, so all tags are checked |
+| D27 | SBOM | goreleaser's `sboms` uses syft to attach an SPDX JSON per archive to the Release | A record of the public binaries' dependencies. Two lines of config and one step to install syft. Signing artifacts (cosign keyless) is not started; it leaves a record in Rekor's public log, so wait until there is demand (2026-09-18) |
+| D28 | Homebrew tap | goreleaser's `homebrew_casks` generates and pushes a cask to `kagamirror123/homebrew-tap`. `brew install --cask kagamirror123/tap/awsp`. The binary is unsigned, so post-install removes the quarantine attribute (`hooks.post.install_steps` emits `postflight_steps`; the `postflight` that Homebrew deprecated is not used). Linux stays on curl from Releases | Since v2.10 goreleaser deprecates `brews` (formulae) and recommends casks for binary distribution. Casks are macOS-only, but awsp users are mostly on macOS, and few people install Homebrew on Linux. GITHUB_TOKEN cannot push to the tap, so a fine-grained PAT lives in Secrets (2026-09-18) |
+| D29 | Profile name completion | Cobra's ValidArgsFunction returns profile names from the config for the positional arguments of `awsp` / `login` / `whoami`. Completion scripts are generated at release and bundled in the tar.gz and cask (Homebrew renames zsh's `awsp.zsh` to `_awsp`). The shell function passes `__complete` / `__completeNoDesc` through | Typing a dozen profile names exactly is a burden, and `awsp de<Tab>` is faster than opening the TUI. It reads only the config, with no network. `(unset)` is left out of the candidates because escaping parentheses in completion is hard to read. Without the pass-through, the function mistakes completion calls for a switch and adds `--shell` (2026-09-19) |
+| D30 | currentProfile | Add `currentProfile` (the process's `AWS_PROFILE`) to `list --json` and MCP `list_profiles`. The MCP server inherits the environment of the shell that started it, so this is the human's choice. The tool description steers "use this unless told otherwise". schemaVersion stays 1 (an optional field added) | Under D11 agents cannot switch, and they picked the profile to call by guessing or asking. Passing the human's choice in one field saves round trips. With separate configs for humans and AI, the name may not be in this config, so the description says so (2026-09-19). **Limitation (2026-09-25)**: it only works when the agent is started from that shell. An agent started outside a shell, such as from a desktop app, has no `AWS_PROFILE`, so the field is absent. In all of the author's sessions since 9/16 it never appeared, but agents picked profiles fine from the request or the pasted prompt, so nothing was added |
+| D31 | Opening the console | `awsp console [profile] [url]`. Builds an IAM Identity Center access portal deep link (`<start_url>/#/console?account_id=…&role_name=…[&destination=…]`) and opens it in the browser. Without a profile, uses AWS_PROFILE. destination is limited to https AWS consoles (`*.aws.amazon.com` / `*.amazonaws.com` and similar). Has `--no-browser` and `--json`. Not exposed in MCP | When awsee was cancelled, the judgment was that "the only value left for a GUI is the console deep link", and this brings that one point to the CLI. You move to the console with the profile you are using in the terminal. Console URLs in Slack or tickets land in whatever account you are signed in to, so destination points them at the right account. It only builds and opens a URL, touches no tokens, and uses no network. There is no use for an agent opening a browser, so it is not an MCP tool. Profiles without SSO need federation (sending credentials to GetSigninToken), so they are out of scope (2026-09-19) |
+| D32 | MCP server instructions | Send brief instructions during MCP initialization. Use `list_profiles` and `--profile` for other accounts, call `login` for expired sessions, and use `awsp scoped` for operations that need a specific permission (D38). | On 2026-09-18, an agent that had first used another MCP server pinned to one account (whose instructions asked it not to use the AWS CLI) told the human "I'm only connected to this account" and asked them to read for it, and did not call list_profiles until corrected. Claude Code loads tools lazily, so tool descriptions are not read until searched. Instructions are read every session even when tools are lazy. The cost is about 70 tokens per session, the same kind of cost as D21. It is a short fixed text that prevents a failure that stopped a human's work, so the cost is accepted (2026-09-25) |
+| D33 | Card width | The cards after switching and for `current`, `whoami`, `console`, and `login` get a frame only when they fit the terminal width; when they overflow, the frame is dropped and only indentation is used. The cards after switching and for `login` omit the ARN and show the role name taken from the ARN (for IAM Identity Center roles, the permission set name) and the UserId. See the ARN with `current` / `whoami` / `--json` | The frame width is set by the longest line, which was 133–137 columns with an ARN or console URL. On narrower terminals every line wrapped and the frame broke. Wrapping inside the frame mixes box characters into ARNs and URLs, so they can no longer be copied or clicked; when overflowing, drop the frame and let the terminal wrap. Without the ARN, the most-seen card, after switching, is about 60 columns and keeps its frame on most terminals (2026-09-25) |
+| D34 | Showing time left | When auto-refresh works (a named sso-session with a refreshToken), do not show time left for ok. The `status` / `auth_status` / `preflight` summary says "Valid (auto-refresh)" in Japanese, and the Remaining column of the `status` table says "Auto-refresh" in Japanese. Remove time left from TUI list rows and the `list` table. Where auto-refresh does not work, such as the legacy form, keep showing time left. JSON keeps `expiresAt` / `remainingSeconds` and adds the optional field `autoRefresh` (schemaVersion stays 1) | The time left is for the access token (1 hour), which the SDK / CLI re-fetch with the refreshToken, so for ok it always reads just under an hour. It reads as "log in again in N minutes". On 2026-09-18 it showed "35m left" and then worked for 8 hours. The real deadline (session end) is not in the cache (Q12). In the TUI the same value repeated to the right of every profile and got in the way (2026-09-25) |
+| D35 | Picking up a login from another process | While waiting for approval, re-read the token cache every 2 seconds. If a valid token different from the one before the wait appears, return with it without waiting for our own approval. `--force` does not re-read | D4's joining works only within one process, and each agent session runs its own `awsp mcp` process. On 2026-10-27 two sessions called login 90 seconds apart and opened two tabs; the author approved the later one, and the earlier session kept waiting for its own tab and failed after 10 minutes. The cache is CLI-compatible, so the SDK / CLI use a token no matter who wrote it. Only expiresAt and whether a refreshToken exists are read (§3). Merging flows into one across processes to avoid the second tab was not adopted: it adds cleanup for locks left by crashed processes, and all it prevents is one unapproved tab left open. `--force` is a redo for checking screens and behavior, so other updates do not end it (2026-11-09) |
+| D36 | login after expiry | If the token has expired but a refreshToken exists, login first tries the same refresh as the SDK / CLI (`ssocreds.SSOTokenProvider`) before opening the browser, and returns with that token if it works. Otherwise it asks for browser approval as before. The warning guidance changes from "tries to auto-refresh on use" to "run login", and the MCP descriptions also tell agents to call login for anything but ok. This settles Q10 | Between 2026-10-14 and 10-26 warning appeared 5 times, and all 5 auto-refreshes failed. Following the guidance, agents called aws first, failed, and only then called login. warning is D18's estimate, and the session end is not in the cache (Q12), so it is unreliable. But having agents call login on warning would ask for browser approval even when a refresh would work, against D23. If login tries a refresh first, agents need only be told "call login for anything but ok". It also tries for error past the grace period if a refreshToken exists, because refresh works in organizations that set the Identity Center session longer than 8 hours, and a failure costs one API call (2026-11-10) |
+| D37 | Dual-stack Identity Center | If the access portal URL is `*.app.aws`, use the dual-stack endpoint (`oidc.<region>.api.aws`) for both the OIDC API and the authorization URL. Follow `AWS_USE_DUALSTACK_ENDPOINT` when set. Only OIDC goes dual-stack; other SDK calls (STS and so on) are unchanged | Since 2026-11-10, starting authorization at the IPv4 `oidc.<region>.amazonaws.com` makes Identity Center put the IPv4 ACS URL (`<region>.signin.aws/...`) in the SAML request. A Google Workspace SAML app holds only one ACS URL, and only the dual-stack `<region>.sso.signin.aws/...` was registered, so Google rejected the request and the browser showed "Sign-in credentials could not be verified" (translated). Until then authorization went through the access portal (`*.app.aws`), so it worked. Signing in to the portal first skips SAML and works (the success at 15:02 on 11/10 was this). The AWS CLI has the same reports (aws/aws-cli#10507, #10834). The device code rejection on 9/16 had the same cause (D12). A `*.app.aws` portal marks a move to dual-stack, at which point the IdP also switched to the dual-stack ACS URL. For cases the URL cannot decide, such as an issuer-URL-style start URL, an environment variable can override it. Extending dual-stack to the whole SDK could break services and regions without dual-stack, so it is limited to OIDC (2026-11-11) |
+| D38 | Running a command with scoped-down credentials | `awsp scoped --profile <p> --policy <name\|path> --reason <purpose> -- <command>`. STS GetScopedCredentials layers policies over the profile's credentials and passes them, as environment variables, only to the command after `--`. Policies are `~/.config/awsp/policies/<name>.json` or a path, and users provide the content (awsp ships none). If `always.json` exists, it is always the first layer. `{{key}}` is replaced by `--set key=value`, with values limited to alphanumerics and some symbols. The config for the source credentials can differ from `AWS_CONFIG_FILE` via `--source-config` or `AWSP_SCOPED_CONFIG_FILE`. The default lifetime is 15 minutes. `--reason` is required and recorded in the CloudTrail issuance event (limited to ASCII because STS accepts only up to Latin-1). Credentials are never printed | The agent's default stays read-only, while the one command that needs a write gets scoped-down permissions. The boundary is the credentials themselves, not a deny in the tool (separate from §5's "write-blocking logic"). Policy content depends on the user's environment, so per §3 nothing is embedded. Scoped credentials cannot be revoked individually, so the default lifetime is short (this session, 2026-11-21) |
+| D39 | Updating Go modules and Go itself | Every Monday at 10:00 JST the local deps-update picks versions published more than 3 days ago. After `task check` and `task build` succeed, it pushes directly to main with a subject starting with `chore(deps): ` | Uses the same verification as the other personal repositories, and the subject identifies the commit for D26's automatic release |
+| D40 | Dev tool versions | Versions of gofumpt, goimports, golangci-lint, and goreleaser live in [tools] in mise.toml. Locally `mise install`; CI installs the same versions with mise-action, and go also uses the mise.toml version. Release also uses the mise.toml go version and does not restore caches. Dropped the Taskfile `tools` task and its pinned versions | Versions were pinned in two places, Taskfile and ci.yml, and the weekly dependency update (D39) did not bump them. On 2026-12-06, raising go to 1.27 made golangci-lint v2.10.1 fail type checking because it could not read go 1.27's standard library. With mise.toml, the dependency update bumps them with a cooldown, mise verifies the artifacts, and CI and local versions match (until then CI used go 1.26.7 from go.mod and local used mise's 1.26.0). golangci-lint officially recommends the release binary over go install. The Taskfile `tools` task skipped tools already installed, so raising a version left the old one in place locally (2026-12-06) |
+| D41 | Unused `--set` | A `--set key=...` whose `{{key}}` appears in none of the layered policies is an error, and no credentials are issued | Silently dropping it hides a policy mix-up at issuance. On 2026-12-09, in the author's environment, the Athena preset was split in two by whether it keeps the result location in S3. Issuing with the variant that has no result location while still passing the old `--set results=...` would reveal the missing permission only midway through running Athena |
+| D42 | SSO stored in AWS Credential Daemon | If `[sso-session]` has `credential_storage = daemon`, or a profile using that session has `credential_daemon`, judge the session as held by the daemon (for the legacy form, the profile's `credential_daemon`). The judgment lives in one place, `awsconfig.SSOSession.Daemon`. Stored sessions are excluded from status / preflight / auth_status; list shows `daemon` and the TUI shows 🔐. login (explicit in CLI / MCP, and automatic in `current` and switching) refuses before reading the cache and points to `aws sso login`. Switching continues without an SDK check, and `current` / `whoami` point to `aws sts get-caller-identity`. Profiles with only `credential_process` are left to the SDK; awsp does not hold the command string. No new commands, dependencies, or JSON fields | When stored in the daemon, tokens are not written to `~/.aws/sso/cache`. If awsp logged in, it would leave a plaintext token in a file, against the choice to store it in the daemon. The AWS SDK for Go (as of v1.34) cannot read `credential_daemon` and uses `sso_session` before `credential_process`, so an SDK check would either answer with a token left from before the move or wrongly judge the session expired. Even after switching back to `credential_storage = file`, the AWS CLI removes the profile's `credential_daemon` only at the next sign-in, so until then it is treated as daemon (2026-12-21) |
+| D43 | Changes by the owner and agents | Verify locally and push directly to main. Keep PRs from outside contributors and the required CI for Dependabot | Personal changes land with existing admin rights, without the steps of opening and merging a PR. Releases use `task release-tag`, which confirms main matches origin/main (2026-12-21) |
 
-## 5. 却下した案
+## 5. Rejected alternatives
 
-| 案 | 理由 | 出典 |
+| Alternative | Reason | Source |
 |---|---|---|
-| メニューバー GUI / awsp を GUI のバックエンドにする / Go + systray 統合 | 他シェルの AWS_PROFILE を読めず切り替えもできない。2 言語の JSON 境界の維持コスト | `awsee-cancelled-awsp-ai-native`, `awsee-rebuild-from-authdoc` |
-| LLM を組み込んで自然言語で profile を選ぶ | 十数 profile なら fuzzy filter で足りる。ネットワーク依存と鍵管理が増えるだけ | 本セッション |
-| awsp に書き込み禁止ロジックを入れる | 境界は認証情報の分離(読み取り専用 config)であり、ツール側の deny は境界ではない | `ai-aws-readonly-guardrail` |
-| login が URL とコードを返して即終了し、auth_status で確認させる | 往復が増える。ブロック方式(D3)を採用 | 本セッション |
-| `awsp derive`(sso_role_name だけ置換した読み取り専用 config を生成) | 一度実装したが撤回。中身は sed 1 行と同じで、使う頻度は初回と profile 追加時だけ。用途が「config を分けて AI に読み取り専用を見せる」1 方式に固定され、公開ツールの芯(ローカル状態を読む・ログインする・エージェントに見せる)から外れる唯一の書き込み系コマンドだった。config-agent のズレは「作る」より「知る」問題で、生成コマンドは解になっていない。作り方は README に sed の 1 行として残す | 本セッション(2026-09-16) |
-| バイナリと関数の名前を分ける(`awsp` はバイナリのまま、切り替えだけ `ap` などの関数にする。zoxide の `z`、Granted の `assume` と同じ形) | `which awsp` がパスではなく関数定義を返す違和感は消えるが、`awsp list` と `ap dev` の 2 つの名前を覚えることになる。子プロセスは親シェルの環境変数を変えられないので、切り替えを関数にすること自体は避けられず、名前を 1 つにまとめる今の形の代償は `which` の見た目だけ。動作上の差は無い | 本セッション(2026-09-18) |
-| 打ち間違いに候補を出す(`awsp lit` に「もしかして: awsp list」) | 作者のシェル履歴に `lit` / `sattus` / `consple` / `agoop-edv` / `agoop0dev` があり、どれも「指定プロファイルが見つかりません」だけで終わっていたが、作者判断で見送り | 利用履歴の振り返り(2026-09-25) |
+| Menu bar GUI / awsp as a GUI backend / Go + systray integration | Cannot read AWS_PROFILE from other shells or switch them. Cost of maintaining a JSON boundary between two languages | `awsee-cancelled-awsp-ai-native`, `awsee-rebuild-from-authdoc` |
+| Embed an LLM to choose profiles in natural language | A fuzzy filter is enough for a dozen profiles. It only adds network dependence and key management | This session |
+| Put write-blocking logic in awsp | The boundary is credential separation (a read-only config); a deny in the tool is not a boundary | `ai-aws-readonly-guardrail` |
+| login returns the URL and code and exits at once, and auth_status confirms | More round trips. Blocking (D3) was adopted | This session |
+| `awsp derive` (generate a read-only config with only sso_role_name replaced) | Implemented once, then withdrawn. It was the same as one sed line, used only at first setup and when adding profiles. It locked the use case to one approach, "split configs and show AI a read-only one", and was the only write command, outside the core of the public tool (read local state, log in, show it to agents). Drift in config-agent is a problem of "knowing", not "creating", and a generator does not solve it. How to make one stays in the README as a single sed line | This session (2026-09-16) |
+| Separate names for the binary and the function (`awsp` stays the binary, switching becomes a function like `ap`; the same shape as zoxide's `z` and Granted's `assume`) | It removes the oddity of `which awsp` returning a function definition instead of a path, but you then remember two names, `awsp list` and `ap dev`. A child process cannot change the parent shell's environment, so making switching a function is unavoidable, and the only cost of today's single name is how `which` looks. No functional difference | This session (2026-09-18) |
+| Suggest candidates for typos (`awsp lit` → "Did you mean: awsp list") | The author's shell history had `lit` / `sattus` / `consple` / `agoop-edv` / `agoop0dev`, all ending with just "profile not found", but the author decided to skip it | Review of usage history (2026-09-25) |
 
-## 6. 状態モデル
+## 6. State model
 
-### 6.1 SSO セッション(auth_status / preflight)
+### 6.1 SSO sessions (auth_status / preflight)
 
-入力は `~/.aws/sso/cache/<sha1(sso_session 名)>.json` の `expiresAt` と `refreshToken` の有無のみ。
-AWS Credential Daemon に預けたセッションはファイルに無いので判定しない(D42)。
-legacy 形式(`sso_start_url` 直書き)は `sha1(start URL)` がキー。
+The only input is `expiresAt` and whether a `refreshToken` exists in `~/.aws/sso/cache/<sha1(sso_session name)>.json`.
+Sessions stored in AWS Credential Daemon are not in a file, so they are not judged (D42).
+For the legacy form (`sso_start_url` written directly), the key is `sha1(start URL)`.
 
-| 状態 | 条件 | 表示 |
+| State | Condition | Display |
 |---|---|---|
-| ok | expiresAt が未来 | 有効(自動更新あり)。自動更新が効かない legacy などは有効(残り時間)(D34) |
-| warning | 名前付き sso-session で期限切れだが refreshToken あり、猶予内 | awsp login を案内。login はブラウザを開く前に refreshToken で更新を試みる(D36) |
-| error | legacy の期限切れ、refreshToken なし、猶予超過、またはキャッシュ読み取りエラー | 失効。`awsp login` を案内 |
-| unknown | キャッシュファイルなし | 未ログイン |
+| ok | expiresAt is in the future | Valid (auto-refresh). Where auto-refresh does not work, such as legacy, valid (time left) (D34) |
+| warning | Named sso-session, expired but with a refreshToken, within the grace period | Points to awsp login. login tries to refresh with the refreshToken before opening the browser (D36) |
+| error | Legacy and expired, no refreshToken, past the grace period, or a cache read error | Expired. Points to `awsp login` |
+| unknown | No cache file | Not logged in |
 
-猶予は既定 8 時間(D18)。refresh token の実際の有効期限はキャッシュから分からないため、自動更新の成功を保証しない。legacy 形式は SDK/CLI の自動更新対象ではない。キャッシュが壊れていても他のセッションの判定は続け、該当セッションに diagnostic を付けて error とする。
+The grace period defaults to 8 hours (D18). The real expiry of the refresh token cannot be known from the cache, so auto-refresh is not guaranteed to succeed. The legacy form is not auto-refreshed by the SDK/CLI. A corrupt cache does not stop judging other sessions; that session gets a diagnostic and becomes error.
 
-### 6.2 profile 別の認証情報取得時刻(TUI / list_profiles)
+### 6.2 Credential fetch time per profile (TUI / list_profiles)
 
-`~/.aws/cli/cache/<sha1(json)>.json` の mtime と `Credentials.Expiration` を使う。
-mtime は CLI が認証情報を取得・更新した時刻であり、API の最終使用時刻ではない。Go SDK の利用では更新されない。
-表示名は Fetched とし、既存の JSON フィールド名 `lastUsedAt` は互換性のため維持する。
+Uses the mtime and `Credentials.Expiration` of `~/.aws/cli/cache/<sha1(json)>.json`.
+The mtime is when the CLI fetched or refreshed the credentials, not the time of the last API call. Go SDK use does not update it.
+It is displayed as Fetched, and the existing JSON field name `lastUsedAt` is kept for compatibility.
 
-キーは `{"accountId","roleName","sessionName"}` をキー順、空白なし、ASCII エスケープ付きの JSON にした SHA-1。
-legacy 形式では `sessionName` の代わりに `startUrl` を使う。`Credentials` から読むのは Expiration だけ。
-読み取りエラーは profile の diagnostics に載せ、一覧全体や他の profile の切り替えは止めない。
+The key is the SHA-1 of `{"accountId","roleName","sessionName"}` as JSON with sorted keys, no whitespace, and ASCII escaping.
+The legacy form uses `startUrl` instead of `sessionName`. Only Expiration is read from `Credentials`.
+Read errors go into the profile's diagnostics and do not stop the whole list or switching to other profiles.
 
-### 6.3 JSON の契約
+### 6.3 JSON contract
 
-`current` / `list` / `status` / `login` / `whoami` の CLI JSON、および MCP の各出力に `schemaVersion: 1` を付ける。
-whoami は profile / account / userId / arn をフラットに保つ。login は CLI/MCP 共通の型を使い、status は ok または pending。
-CLI は成功時だけ JSON を stdout に出し、URL・承認案内は stderr に出す。MCP には継続フローの管理と通知を残す。
-新規の任意フィールド追加はバージョン 1 で行い、既存フィールドの意味・型を壊す変更時にバージョンを上げる。
+The CLI JSON of `current` / `list` / `status` / `login` / `whoami` and every MCP output carry `schemaVersion: 1`.
+whoami keeps profile / account / userId / arn flat. login uses a type shared by the CLI and MCP, and its status is ok or pending.
+The CLI prints JSON to stdout only on success, and the URL and approval guidance to stderr. MCP keeps managing the continuing flow and notifications.
+New optional fields are added in version 1; the version goes up for changes that break the meaning or type of existing fields.
 
-## 7. コマンドとツールの対応
+## 7. Commands and tools
 
-| 機能 | CLI | MCP |
+| Feature | CLI | MCP |
 |---|---|---|
-| 認証状態 | `awsp status [--json]` / `awsp preflight` | auth_status |
-| profile 一覧 | `awsp list --json` | list_profiles |
-| caller identity | `awsp current --json` / `awsp whoami <profile>` | whoami |
-| コンソールを開く | `awsp console [profile] [url]` | なし(人間向け、D31) |
-| 絞った認証情報で実行 | `awsp scoped ... -- <コマンド>` | なし(instructions で案内、D38) |
-| ログイン | `awsp login [profile]` | login |
-| 切り替え | `awsp <profile>`(zsh / bash / fish の関数、D24) | なし(D11) |
-| MCP 配信 | `awsp mcp` | - |
+| Auth state | `awsp status [--json]` / `awsp preflight` | auth_status |
+| Profile list | `awsp list --json` | list_profiles |
+| Caller identity | `awsp current --json` / `awsp whoami <profile>` | whoami |
+| Open the console | `awsp console [profile] [url]` | None (for humans, D31) |
+| Run with scoped-down credentials | `awsp scoped ... -- <command>` | None (pointed to in instructions, D38) |
+| Login | `awsp login [profile]` | login |
+| Switching | `awsp <profile>` (zsh / bash / fish function, D24) | None (D11) |
+| MCP server | `awsp mcp` | - |
 
-## 8. 未決事項
+## 8. Open questions
 
-実装中に出た論点はここへ追加し、決めたら §4 へ移す。
+Add issues that come up during implementation here, and move them to §4 once decided.
 
-| # | 問い | 現時点の推奨 |
+| # | Question | Current recommendation |
 |---|---|---|
-| Q11 | Fang のヘルプ・エラー表示が説明文の先頭語を Title Case にする(「AWS」→「Aws」)問題への恒久対応 | 説明文を日本語で書き始める運用で回避(AGENTS.md に規則化)。エラー表示は自前ハンドラで原文のまま出す。Fang 側に無効化オプションが入れば置き換える |
+| Q11 | A permanent fix for Fang's help and error display title-casing the first word of descriptions ("AWS" → "Aws") | Work around it by starting descriptions in Japanese (codified in AGENTS.md). Errors are printed verbatim by a custom handler. Replace this if Fang adds an option to disable it |
+| Q12 | Even within 8 hours of expiry, the refresh token may be invalid | The session end since the first authentication is not in the cache. Do not build a separate history; show warning as an estimate and point to login. login tries a refresh first (D36), so a wrong estimate costs only one extra API call. Legacy is error |
 
-| Q12 | 期限切れから 8 時間以内でも refresh token が無効なことがある | 初回認証からのセッション終端はキャッシュにない。独自の履歴は作らず warning を推定として表示し、login を案内する。login が先に更新を試すので(D36)、推定が外れても余分なのは API 1 回だけ。legacy は error とする |
+## 9. Stack
 
-## 9. スタック
+See [go.mod](../go.mod) for the current dependency versions.
 
-| 役割 | 採用 |
+| Role | Choice |
 |---|---|
-| MCP | modelcontextprotocol/go-sdk v1.8.0、stdio |
-| TUI | Bubble Tea v2.0.9 / Bubbles v2.2.1 / Lip Gloss v2.0.6 |
-| CLI 外装 | Cobra + Fang v1.0.0 |
-| AWS | SDK v2 + ssooidc v1.35.15 |
-| テスト | TUI は Update とコマンドを同期実行するゴールデン。点滅しないカーソルと固定時刻・タイムゾーンを使う。MCP は in-memory transport |
+| MCP | `modelcontextprotocol/go-sdk` over stdio |
+| TUI | Bubble Tea v2, Bubbles v2, Lip Gloss v2 |
+| CLI | Cobra and Fang |
+| AWS | AWS SDK for Go v2, including `ssooidc` |
+| Tests | TUI uses goldens that run Update and commands synchronously, with a non-blinking cursor and a fixed time and time zone. MCP uses the in-memory transport |
 
-## 10. 実装と検証
+## 10. Implementation and verification
 
-AWS_CONFIG_FILE、JSON、非 TTY、status / preflight、PKCE login、MCP、描画の統一は実装済み。
-派生 config 生成は撤回済み(D15)。2026-09-18 のレビューで認証復旧、破損キャッシュ、MCP の並行処理と期限、JSON 出力、TUI の端末幅への対応を修正した。
-同日に D24〜D28 を実装。2026-09-19 に D29〜D31、2026-09-25 に D32〜D34、2026-11-09 に D35、2026-11-10 に D36、2026-11-11 に D37、2026-11-21 に D38 を実装(D38 は実際のアカウントで、許可・拒否・2 層の重ねと、CloudFormation 経由だけを許す aws:CalledVia の条件が効くことを確認)。2026-12-09 に D41、2026-12-21 に D42 を実装(D42 はデーモン管理の SSO をテスト用の設定で検証し、credential_process 経由の切り替えと本人確認は credsd v0.4.0 と実際の AWS で確認)。bash / zsh の関数は実バイナリで `awsp <profile> --no-login` の反映まで確認した。fish は作者の環境に無く、構文の確認は未実施。
+AWS_CONFIG_FILE, JSON, non-TTY, status / preflight, PKCE login, MCP, and unified rendering are implemented.
+Derived config generation was withdrawn (D15). The 2026-09-18 review fixed auth recovery, corrupt caches, MCP concurrency and deadlines, JSON output, and fitting the TUI to the terminal width.
+D24–D28 were implemented the same day. D29–D31 on 2026-09-19, D32–D34 on 2026-09-25, D35 on 2026-11-09, D36 on 2026-11-10, D37 on 2026-11-11, and D38 on 2026-11-21 (D38 was verified on a real account: allow, deny, two-layer stacking, and an aws:CalledVia condition that allows only calls through CloudFormation). D41 on 2026-12-09 and D42 on 2026-12-21 (D42 verified daemon-managed SSO with a test config, and switching and identity checks through credential_process with credsd v0.4.0 and real AWS). The bash / zsh functions were verified with the real binary through applying `awsp <profile> --no-login`. fish is not in the author's environment, and its syntax has not been checked.
 
-D12 の実 AWS での確認は 2026-09-16 に実施済み: `awsp login <profile>` が書いたキャッシュで `aws sts get-caller-identity --profile <profile>` が成功し、トークンファイルのキーは CLI と同じ 8 個、権限 0600、refreshToken あり。レビュー修正の自動テストでは実 AWS を使わず、OIDC/STS のフェイク、隔離したキャッシュ、localhost のコールバックを使う。
+The real-AWS check for D12 was done on 2026-09-16: `aws sts get-caller-identity --profile <profile>` succeeded with the cache written by `awsp login <profile>`, the token file had the same 8 keys as the CLI's, permissions 0600, and a refreshToken. The automated tests for the review fixes use no real AWS; they use OIDC/STS fakes, an isolated cache, and a localhost callback.
 
-リリース前に必要な実環境の互換性確認は、利用者が `awsp login <profile> --force`、続いて `aws sts get-caller-identity --profile <profile>` を実行して行う。
+The real-environment compatibility check needed before a release is done by the user running `awsp login <profile> --force`, then `aws sts get-caller-identity --profile <profile>`.
 
-フックは 2026-09-16 に作者環境から削除済み(D21)。前身ツール authdoc に残る役割は無い。
+The hook was removed from the author's environment on 2026-09-16 (D21). Nothing of the predecessor tool authdoc remains in use.
 
-## 11. 参照
+## 11. References
 
-- authdoc の `status --json` 形: schemaVersion / generatedAt / overall / targets[]{id, state, summary, expiresAt, remainingSeconds, detail}
-- 前身ツール authdoc の設計と実測(sso/cache・cli/cache のキー導出、トークン値を公開しない原則)は本文 §6 に取り込んだ
+- Shape of authdoc's `status --json`: schemaVersion / generatedAt / overall / targets[]{id, state, summary, expiresAt, remainingSeconds, detail}
+- The predecessor tool authdoc's design and measurements (key derivation for sso/cache and cli/cache, the principle of never exposing token values) are folded into §6 above

@@ -1,8 +1,8 @@
 # Configuration
 
-awsp は `~/.aws/config`(または `AWS_CONFIG_FILE`)の `[profile ...]` と `[sso-session ...]` を読みます。書き込みはしません。
+awsp reads the `[profile ...]` and `[sso-session ...]` sections of `~/.aws/config` (or `AWS_CONFIG_FILE`). It never writes to them.
 
-## SSO の最小構成
+## Minimal SSO setup
 
 ```ini
 [sso-session corp]
@@ -17,15 +17,15 @@ sso_account_id = 123456789012
 sso_role_name = AdministratorAccess
 ```
 
-`sso_session` を使わず profile に `sso_start_url` を直書きする旧形式も読めます。
+The legacy form, with `sso_start_url` written directly in the profile instead of `sso_session`, is also supported.
 
 ## AWS Credential Daemon
 
-### 認証を確認して切り替える
+### Check credentials, then switch
 
-[AWS の手順](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-credsd-credential-process.html)で `credsd` を起動し、使うアカウントとロールを登録します。
-以下は既存の `dev` を残し、登録名 `work` の認証情報を別名で使う例です。
-`creds` の絶対パスは `command -v creds` で確認してください。
+Start `credsd` and register the accounts and roles you use, following the [AWS guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-credsd-credential-process.html).
+The example below keeps the existing `dev` and uses the credentials registered as `work` under a separate profile name.
+Find the absolute path of `creds` with `command -v creds`.
 
 ```ini
 [profile dev-sdk]
@@ -33,19 +33,19 @@ region = us-west-2
 credential_process = /Users/alice/.local/bin/creds get --quiet --credential work --format credential-process
 ```
 
-この profile に `sso_session` を併記すると、Go SDK が SSO を優先します。
-`awsp whoami dev-sdk` で接続先を確認してから `awsp dev-sdk` で切り替えます。
-再認証には `creds login --credential work` を使います。
+If this profile also has `sso_session`, the Go SDK prefers SSO.
+Check the target with `awsp whoami dev-sdk`, then switch with `awsp dev-sdk`.
+To re-authenticate, use `creds login --credential work`.
 
-### AWS CLI がデーモンに預けた SSO を切り替える
+### Switch to SSO that the AWS CLI stored in the daemon
 
-[AWS CLI の設定](https://docs.aws.amazon.com/cli/latest/userguide/cli-authentication-credsd.html)で
-`[sso-session]` に `credential_storage = daemon` があるか、共有する profile に `credential_daemon` があると、awsp はその SSO のキャッシュを判定しません。
-古いファイルが残っていても使いません。
+When the [AWS CLI configuration](https://docs.aws.amazon.com/cli/latest/userguide/cli-authentication-credsd.html) has
+`credential_storage = daemon` in `[sso-session]`, or a profile sharing that session has `credential_daemon`, awsp does not judge that SSO session from its cache.
+It ignores any stale files left behind.
 
-- `awsp <profile>` は確認を省いて切り替えます。接続先は `aws sts get-caller-identity --profile <profile>` で確認します。
-- ログインにはデーモン対応の AWS CLI で `aws sso login --profile <profile>` を使います。awsp はトークンをファイルに保存しません。
-- `current`、`whoami`、`--login-only`、`scoped` は処理を中止します。`source_profile` 経由でも同じです。SDK から使うときは上の `dev-sdk` のように設定してください。
+- `awsp <profile>` skips the check and switches. Confirm the target with `aws sts get-caller-identity --profile <profile>`.
+- To log in, use `aws sso login --profile <profile>` with a daemon-aware AWS CLI. awsp does not save the token to a file.
+- `current`, `whoami`, `--login-only`, and `scoped` stop with an error. The same applies through `source_profile`. To use these credentials from the SDK, set up a profile like `dev-sdk` above.
 
 ## role + source_profile
 
@@ -60,31 +60,31 @@ role_arn = arn:aws:iam::123456789012:role/ProdReadOnly
 source_profile = base
 ```
 
-このような profile は SSO の状態を持たないので、一覧では 🪪 で表示します。
+Profiles like this have no SSO state, so the list shows them with 🪪.
 
-## 環境変数
+## Environment variables
 
-| 変数 | 意味 |
+| Variable | Meaning |
 |---|---|
-| `AWS_CONFIG_FILE` | 読む config。未設定なら `~/.aws/config`。人間と AI で使い分ける方法は [mcp.md](./mcp.md) |
-| `AWS_PROFILE` | `awsp current` と `awsp whoami` の既定の profile。`awsp <profile>` が設定する |
-| `AWSP_SCOPED_CONFIG_FILE` | `awsp scoped` が元の認証情報を取る config。未設定なら `AWS_CONFIG_FILE` と同じ |
-| `XDG_CONFIG_HOME` | `awsp scoped` のポリシーの置き場(`$XDG_CONFIG_HOME/awsp/policies`)。未設定なら `~/.config` |
-| `NO_COLOR` | 装飾を付けない |
-| `COLUMNS` | 非 TTY のときの表の幅(無ければ 120) |
+| `AWS_CONFIG_FILE` | The config to read. Defaults to `~/.aws/config`. See [mcp.md](./mcp.md) for separate configs for humans and AI |
+| `AWS_PROFILE` | Default profile for `awsp current` and `awsp whoami`. Set by `awsp <profile>` |
+| `AWSP_SCOPED_CONFIG_FILE` | The config `awsp scoped` takes the source credentials from. Defaults to the same as `AWS_CONFIG_FILE` |
+| `XDG_CONFIG_HOME` | Where `awsp scoped` policies live (`$XDG_CONFIG_HOME/awsp/policies`). Defaults to `~/.config` |
+| `NO_COLOR` | Disables styling |
+| `COLUMNS` | Table width when not on a TTY (120 if unset) |
 
-## 読むファイルと書くファイル
+## Files read and written
 
-| パス | 読み書き | 何を見るか |
+| Path | Access | What awsp looks at |
 |---|---|---|
-| `~/.aws/config` | 読む | profile と sso-session |
-| `~/.aws/sso/cache/<sha1(sso-session 名)>.json` | 読む・書く | 期限と refresh token の有無を読む。ログイン時に aws CLI 互換の形式で書く |
-| `~/.config/awsp/policies/*.json` | 読む | `awsp scoped` が重ねるポリシー |
-| `~/.aws/cli/cache/*.json` | 読む | 一覧の認証情報取得時刻とロール認証情報の期限 |
+| `~/.aws/config` | Read | Profiles and sso-sessions |
+| `~/.aws/sso/cache/<sha1(sso-session name)>.json` | Read / write | Reads the expiry and whether a refresh token exists. Writes in an AWS CLI-compatible format at login |
+| `~/.config/awsp/policies/*.json` | Read | Policies that `awsp scoped` layers on |
+| `~/.aws/cli/cache/*.json` | Read | Credential fetch time in the list and the expiry of role credentials |
 
-トークン値・credentials は読み取っても出力せず、ログにも残しません。
+Token values and credentials are never printed or logged, even when read.
 
-## シェル連携
+## Shell integration
 
 ```bash
 echo 'eval "$(awsp init zsh)"' >> ~/.zshrc                              # zsh
@@ -92,6 +92,6 @@ echo 'eval "$(awsp init bash)"' >> ~/.bashrc                            # bash
 echo 'awsp init fish | source' >> ~/.config/fish/config.fish            # fish
 ```
 
-生成される関数は、`awsp <profile>` のときだけ `awsp <profile> --shell` を呼んでその出力を `eval` します。
-bash / zsh には `export` / `unset`、fish には `--shell=fish` で `set -gx` / `set -e` を返します。
-サブコマンド(`current` `list` `status` `login` など)はそのままバイナリに渡します。
+The generated function calls `awsp <profile> --shell` only for `awsp <profile>` and `eval`s its output.
+It returns `export` / `unset` for bash / zsh, and `set -gx` / `set -e` for fish via `--shell=fish`.
+Subcommands (`current` `list` `status` `login` and so on) are passed straight to the binary.

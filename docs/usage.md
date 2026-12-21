@@ -1,40 +1,42 @@
 # Usage
 
-`awsp --help` で一覧が見えます。ここでは各コマンドの挙動と出力例をまとめます。
+`awsp --help` lists the commands. This page covers how each command behaves, with sample output.
 
-## 切り替える
+The examples translate Japanese CLI messages and JSON `summary` values into English. Table headers, field names, and states match the CLI output.
 
-| コマンド | 何をするか |
+## Switching
+
+| Command | What it does |
 |---|---|
-| `awsp` | 対話 UI。文字を打つと絞り込み、↑↓ で移動、Enter で決定、q で中止 |
-| `awsp <profile>` | 直接切り替え。失効していれば自動でログインしてから反映 |
-| `awsp "(unset)"` | `AWS_PROFILE` と静的認証情報(`AWS_ACCESS_KEY_ID` など)を解除 |
-| `awsp current` | いまの `AWS_PROFILE` の caller identity。失効していれば自動ログイン |
-| `awsp whoami [profile]` | caller identity を確認するだけ。自動ログインしない。省略時は `AWS_PROFILE` |
-| `awsp list` | 一覧。認証状態と認証情報取得時刻も見える |
-| `awsp console [profile] [url]` | その profile の account / role でマネジメントコンソールをブラウザで開く。省略時は `AWS_PROFILE` |
-| `awsp scoped ... -- <コマンド>` | ポリシーで絞った一時認証情報を発行し、そのコマンドにだけ渡して実行する |
+| `awsp` | Interactive UI. Type to filter, ↑↓ to move, Enter to select, q to cancel |
+| `awsp <profile>` | Switch directly. Logs in first if the session has expired |
+| `awsp "(unset)"` | Clear `AWS_PROFILE` and static credentials (such as `AWS_ACCESS_KEY_ID`) |
+| `awsp current` | Caller identity for the current `AWS_PROFILE`. Logs in automatically if expired |
+| `awsp whoami [profile]` | Only checks the caller identity. Does not log in. Defaults to `AWS_PROFILE` |
+| `awsp list` | The profile list, including auth state and credential fetch time |
+| `awsp console [profile] [url]` | Open the AWS Management Console in the browser with that profile's account / role. Defaults to `AWS_PROFILE` |
+| `awsp scoped ... -- <command>` | Issue temporary credentials scoped down by policies and pass them only to that command |
 
-`awsp de<Tab>` で profile 名を補完できます。`login` と `whoami` の引数も同じです。Homebrew で入れた場合は補完スクリプトが一緒に入ります。手で置く場合は次のように生成します。
+`awsp de<Tab>` completes profile names. The arguments of `login` and `whoami` complete the same way. A Homebrew install includes the completion scripts. To install them by hand, generate them like this:
 
 ```bash
-awsp completion zsh > ~/.zsh/completions/_awsp          # fpath に含まれる場所へ
+awsp completion zsh > ~/.zsh/completions/_awsp          # somewhere on fpath
 awsp completion bash > /etc/bash_completion.d/awsp
 awsp completion fish > ~/.config/fish/completions/awsp.fish
 ```
 
-対話 UI は広い端末では左に一覧、右に詳細を表示し、狭い端末では縦に並べます。各行に状態が付き、現在の profile を ● で示して初期選択します。詳細が収まらない場合は PgUp/PgDn でスクロールできます。
+On a wide terminal the interactive UI shows the list on the left and details on the right; on a narrow one it stacks them. Each row has a state, and ● marks the current profile, which is selected initially. If the details do not fit, scroll with PgUp/PgDn.
 
-文字入力で検索を開始できます。q は検索中には文字として入力でき、検索中以外は中止に使います。q で始まる検索は / を押してから入力してください。Ctrl+C はどの状態でも中止します。
+Typing starts a search. While searching, q is entered as a character; otherwise it cancels. To search for something starting with q, press / first. Ctrl+C cancels in any state.
 
-| 記号 | 意味 |
+| Symbol | Meaning |
 |---|---|
-| 🟢 | SSO セッションが有効 |
-| 🟡 | 期限切れだが refresh token がある。ログインするとき、ブラウザを開く前にこれで更新を試みる(成功は未確認) |
-| 🔴 | 失効。ログインが必要 |
-| ⚪ | 未ログイン |
-| 🔐 | AWS CLI がデーモンに預けた SSO。一覧では `daemon` と表示 |
-| 🪪 | SSO を使わない profile(静的認証情報や `source_profile`) |
+| 🟢 | SSO session is valid |
+| 🟡 | Expired but a refresh token exists. At login, awsp tries to refresh with it before opening the browser (not guaranteed to succeed) |
+| 🔴 | Expired. Login required |
+| ⚪ | Not logged in |
+| 🔐 | SSO that the AWS CLI stored in the daemon. Shown as `daemon` in the list |
+| 🪪 | Profile without SSO (static credentials or `source_profile`) |
 
 ```text
 $ awsp list
@@ -51,9 +53,9 @@ total=3  current=dev
 ╰───────────┴────────────────┴──────────────┴─────────────────────┴────────┴─────────┴─────────╯
 ```
 
-通常は切り替え時に caller identity を確認して表示します。
-[デーモン管理の SSO](configuration.md#aws-credential-daemon) は確認せずに切り替えます。
-`status` と `preflight` の判定対象にも含まれません。
+Normally awsp checks and shows the caller identity when switching.
+[Daemon-managed SSO](configuration.md#aws-credential-daemon) switches without the check.
+It is also excluded from `status` and `preflight`.
 
 ```text
 $ awsp dev
@@ -67,64 +69,64 @@ $ awsp dev
 ✅ Set AWS_PROFILE=dev
 ```
 
-端末の幅に収まらないときは枠を外して字下げだけで出します。ARN は `awsp current` か `--json` で見られます。
+If the card does not fit the terminal width, awsp drops the frame and uses indentation only. See the ARN with `awsp current` or `--json`.
 
-`awsp <profile>` の結果を親シェルに反映するにはシェル連携が必要です。関数が `awsp ... --shell` の出力を `eval` します。
+To apply `awsp <profile>` to the parent shell, you need shell integration. The function `eval`s the output of `awsp ... --shell`.
 
-| シェル | 設定ファイルに書く 1 行 |
+| Shell | Line to add to your config file |
 |---|---|
 | zsh | `eval "$(awsp init zsh)"` |
 | bash | `eval "$(awsp init bash)"` |
 | fish | `awsp init fish \| source` |
 
-## コンソールを開く
+## Opening the console
 
-`awsp console` は IAM Identity Center のアクセスポータルの deep link(`<start_url>/#/console?account_id=…&role_name=…`)を組んでブラウザで開きます。ブラウザに SSO のセッションが残っていれば再認証なしでコンソールに入れます。トークンや認証情報には触れません。
+`awsp console` builds an IAM Identity Center access portal deep link (`<start_url>/#/console?account_id=…&role_name=…`) and opens it in the browser. If the browser still has an SSO session, you reach the console without signing in again. It never touches tokens or credentials.
 
-| コマンド | 何をするか |
+| Command | What it does |
 |---|---|
-| `awsp console` | いまの `AWS_PROFILE` の account / role でコンソールを開く |
-| `awsp console prod` | 指定 profile で開く |
-| `awsp console prod <URL>` | Slack やチケットで渡されたコンソールの URL を、そのアカウントで開く。URL は https の AWS コンソールに限る |
-| `awsp console --no-browser` | 開かずに URL を表示するだけ |
-| `awsp console --json` | profile / account / role / url を JSON で出す |
+| `awsp console` | Open the console with the current `AWS_PROFILE`'s account / role |
+| `awsp console prod` | Open with the given profile |
+| `awsp console prod <URL>` | Open a console URL shared in Slack or a ticket in that account. Only https AWS console URLs are accepted |
+| `awsp console --no-browser` | Print the URL without opening it |
+| `awsp console --json` | Print profile / account / role / url as JSON |
 
-SSO を使わない profile(`source_profile` や静的認証情報)では deep link を組めないので、エラーになります。
+Profiles without SSO (`source_profile` or static credentials) cannot build a deep link, so they fail with an error.
 
-## 絞った認証情報でコマンドを実行する
+## Run a command with scoped-down credentials
 
-`awsp scoped` は、profile の認証情報を STS の GetScopedCredentials でポリシーの範囲に絞り、`--` の後ろのコマンドにだけ環境変数で渡して実行します。権限は元の profile より広がりません。
+`awsp scoped` narrows a profile's credentials to the scope of the given policies with STS GetScopedCredentials, then runs the command after `--`, passing the credentials to it only, as environment variables. The permissions never exceed those of the source profile.
 
 ```bash
 awsp scoped --profile prod --policy query --reason "investigate 5xx" -- aws athena start-query-execution ...
 awsp scoped --profile prod --policy cfn --set stack=api --reason "deploy api" -- task deploy
 ```
 
-| 指定 | 意味 |
+| Option | Meaning |
 |---|---|
-| `--profile` | 絞る元の profile。省略時は `AWS_PROFILE` |
-| `--policy` | `~/.config/awsp/policies/<名前>.json` の名前か、ファイルのパス。複数付けると指定順に重ねる |
-| `--set key=value` | ポリシーの中の `{{key}}` を置き換える。値は英数字と `._/*:@+=,-` だけ |
-| `--reason` | 用途。必須。CloudTrail の GetScopedCredentials のイベントに残る。半角の英数字と記号で書く |
-| `--duration` | 有効期間。既定は 15 分 |
-| `--source-config` | 元の認証情報を取る config。省略時は `AWSP_SCOPED_CONFIG_FILE`、無ければ `AWS_CONFIG_FILE` |
+| `--profile` | The source profile to scope down. Defaults to `AWS_PROFILE` |
+| `--policy` | A name in `~/.config/awsp/policies/<name>.json`, or a file path. Repeat to layer policies in the given order |
+| `--set key=value` | Replaces `{{key}}` in the policies. Values may contain only alphanumerics and `._/*:@+=,-` |
+| `--reason` | Purpose. Required. Recorded in the CloudTrail event for GetScopedCredentials. Use ASCII letters, digits, and symbols |
+| `--duration` | Lifetime. 15 minutes by default |
+| `--source-config` | The config to take the source credentials from. Defaults to `AWSP_SCOPED_CONFIG_FILE`, then `AWS_CONFIG_FILE` |
 
-ポリシーは自分で置きます。`~/.config/awsp/policies/always.json` があれば、どの `--policy` より先に必ず重ねます(IAM の操作を外すなど、常に効かせたい制限に使う)。重ねられるのは `always.json` を含めて 3 層まで、1 つのポリシーは詰めた JSON で 2,048 文字までです。2 層以上重ねるときは、前の層が `sts:GetScopedCredentials` を許可している必要があります。
+You provide the policies yourself. If `~/.config/awsp/policies/always.json` exists, it is always layered first, before any `--policy` (use it for restrictions that should always apply, such as removing IAM actions). Up to three layers can be stacked, including `always.json`, and each policy may be at most 2,048 characters as compact JSON. When stacking two or more layers, the earlier layers must allow `sts:GetScopedCredentials`.
 
-子プロセスからは `AWS_PROFILE` と元の認証情報を取り除きます。コマンドの中で `--profile` を明示すると絞った認証情報は使われません。発行した認証情報は個別に失効できず、期限か元のセッションの失効で切れます。IAM ユーザーの長期キーの profile では使えません。
+`AWS_PROFILE` and the source credentials are removed from the child process. If the command passes `--profile` explicitly, the scoped credentials are not used. Issued credentials cannot be revoked individually; they end at their expiry or when the source session ends. Profiles that use an IAM user's long-term keys are not supported.
 
-## 認証状態とログイン
+## Auth state and login
 
-| コマンド | 何をするか |
+| Command | What it does |
 |---|---|
-| `awsp status [--json] [--grace 8h]` | sso-session ごとの有効・失効。ネットワークは使わない |
-| `awsp login [profile]` | ブラウザで承認するだけのログイン。有効なら何もしない |
-| `awsp login --sso-session <name>` | profile ではなく sso-session を指定 |
-| `awsp login --no-browser` | ブラウザを開かず URL を表示するだけ |
-| `awsp login --force` | 有効なセッションが残っていてもログインし直す |
-| `awsp login --use-device-code` | device code 方式(組織側で無効な場合あり) |
-| `awsp login --timeout 5m` | 承認待ちの上限 |
-| `awsp preflight [--grace 8h]` | 1 行と exit code。ok / warning は 0、error / unknown は 1 |
+| `awsp status [--json] [--grace 8h]` | Valid or expired per sso-session. No network |
+| `awsp login [profile]` | Login that only needs approval in the browser. Does nothing if already valid |
+| `awsp login --sso-session <name>` | Target an sso-session instead of a profile |
+| `awsp login --no-browser` | Print the URL without opening the browser |
+| `awsp login --force` | Log in again even if a valid session remains |
+| `awsp login --use-device-code` | Device code flow (your organization may have disabled it) |
+| `awsp login --timeout 5m` | Maximum wait for approval |
+| `awsp preflight [--grace 8h]` | One line and an exit code. ok / warning exit 0; error / unknown exit 1 |
 
 ```text
 $ awsp status
@@ -136,40 +138,40 @@ $ awsp status
 ├─────────┼───────┼─────────────┼───────────┼──────────┤
 │ corp    │ error │ 09-15 09:00 │ -1d       │ 2        │
 ╰─────────┴───────┴─────────────┴───────────┴──────────╯
-❌ corp: 失効(1d 前)。'awsp login --sso-session corp' を実行してください
+❌ corp: expired (1d ago). Run 'awsp login --sso-session corp'
 
 $ awsp preflight; echo exit=$?
-awsp preflight: AWS SSO 失効(corp 1d 前)。AWS を使う前に 'awsp login --sso-session corp' を実行してください
+awsp preflight: AWS SSO expired (corp 1d ago). Run 'awsp login --sso-session corp' before using AWS
 exit=1
 ```
 
-### 状態の意味
+### What the states mean
 
-| 状態 | 条件 |
+| State | Condition |
 |---|---|
-| `ok` | トークンの期限内 |
-| `warning` | 期限切れだが refresh token があり、猶予(既定 8 時間)以内。`awsp login <profile>` を実行する。refresh token で更新できればブラウザは開かない |
-| `error` | legacy 形式の期限切れ、refresh token が無い、猶予超過、またはキャッシュを読めない。`awsp login` が必要 |
-| `unknown` | トークンキャッシュが無い(未ログイン) |
+| `ok` | The token is unexpired |
+| `warning` | Expired, but a refresh token exists and it is within the grace period (8 hours by default). Run `awsp login <profile>`. If the refresh token works, the browser does not open |
+| `error` | Legacy form and expired, no refresh token, past the grace period, or the cache cannot be read. `awsp login` is required |
+| `unknown` | No token cache (not logged in) |
 
-判定はローカルキャッシュの期限と refresh token の有無を使います。値をデコードすることはありますが、トークン値を出力には含めません。実際の失効や更新可否はローカルだけでは確定できません。
+The state comes from the expiry in the local cache and whether a refresh token exists. awsp may decode values, but never includes token values in its output. Whether a token has really expired, or can be refreshed, cannot be settled from local data alone.
 
-壊れたキャッシュは該当セッションの error として表示し、他の profile の表示・切り替えは続けられます。通常の `awsp login` でもトークンキャッシュを修復できます。
+A corrupt cache shows as an error for that session only, and you can still list and switch other profiles. A normal `awsp login` also repairs the token cache.
 
-一覧の Fetched と詳細の fetched は CLI がロール認証情報のキャッシュを取得・更新した時刻です。API の最終使用時刻ではなく、Go SDK の利用でも更新されません。JSON の `lastUsedAt` は既存の名前を維持しています。
+Fetched in the list and fetched in the details are the times the CLI fetched or refreshed the role credential cache. They are not the time of the last API call, and Go SDK use does not update them. The JSON keeps the existing name `lastUsedAt`.
 
-期限内のトークンでも、profile 指定時の STS 確認で認証エラーになれば再ログインします。通信障害や権限不足ではブラウザを開かず、元のエラーを返します。開始 API の待機上限は 30 秒です。
+Even with an unexpired token, if the STS check for a given profile returns an auth error, awsp logs in again. On a network failure or missing permission it does not open the browser and returns the original error. The start API waits at most 30 seconds.
 
-### ログインの仕組み
+### How login works
 
-Authorization Code + PKCE を Go で実装しています。`awsp login` は 127.0.0.1 の空きポートで待ち受けを始めてブラウザを開き、
-「Allow access」を押すと localhost に戻って自動で完了します。書き出したトークンキャッシュは aws CLI や各言語の SDK がそのまま使います。
+Authorization Code + PKCE is implemented in Go. `awsp login` starts listening on a free port on 127.0.0.1 and opens the browser.
+Click "Allow access" and the browser returns to localhost and the login completes automatically. The AWS CLI and every language's SDK use the token cache it writes as is.
 
-アクセスポータルの URL が `*.app.aws`(IPv6 対応の dual-stack に移した Identity Center)なら、認可は dual-stack の OIDC エンドポイント(`oidc.<region>.api.aws`)から始めます。IPv4 のエンドポイントから始めると、dual-stack の ACS URL だけを登録した IdP(Google Workspace など)がサインインを弾き、ブラウザに「サインイン認証情報を確認できませんでした」と出ます。URL から決められない場合は `AWS_USE_DUALSTACK_ENDPOINT=true` / `false` で指定できます。
+If the access portal URL is `*.app.aws` (an Identity Center moved to IPv6-capable dual-stack), authorization starts from the dual-stack OIDC endpoint (`oidc.<region>.api.aws`). Starting from the IPv4 endpoint makes IdPs that registered only the dual-stack ACS URL (such as Google Workspace) reject the sign-in, and the browser shows an error saying your sign-in credentials could not be verified. When the URL cannot decide it, set `AWS_USE_DUALSTACK_ENDPOINT=true` / `false`.
 
-## JSON 出力
+## JSON output
 
-`current` / `list` / `status` / `login` / `whoami` / `console` は `--json` で機械可読になります。すべて `schemaVersion` を持ち、トークン値は含みません。`list --json` は `AWS_PROFILE` が設定されていれば `currentProfile` にその名前を載せます。成功時の stdout 全体が 1 つの JSON になり、承認 URL や案内は stderr に出ます。whoami はフラットな profile / account / userId / arn、login は CLI と MCP 共通の型です。
+`current` / `list` / `status` / `login` / `whoami` / `console` become machine-readable with `--json`. All of them carry `schemaVersion` and never include token values. `list --json` puts the name in `currentProfile` when `AWS_PROFILE` is set. On success the whole stdout is one JSON document; the approval URL and guidance go to stderr. whoami is a flat profile / account / userId / arn, and login uses a type shared by the CLI and MCP.
 
 ```text
 $ awsp status --json
@@ -184,24 +186,24 @@ $ awsp status --json
       "state": "error",
       "expiresAt": "2026-09-15T00:00:00Z",
       "remainingSeconds": -102532,
-      "summary": "失効(1d 前)。'awsp login --sso-session corp' を実行してください",
+      "summary": "expired (1d ago). Run 'awsp login --sso-session corp'",
       "profiles": ["dev", "prod"]
     }
   ]
 }
 ```
 
-## その他のオプション
+## Other options
 
-| オプション | 説明 |
+| Option | Description |
 |---|---|
-| `--login-only` | profile は変更せずログイン状態だけ確認 |
-| `--no-login` | caller identity の確認とログインを省略して反映処理のみ |
-| `--shell[=posix\|fish]` | `awsp init` の関数が内部で使う出力モード。値なしは posix(bash / zsh の export / unset)、fish は `set -gx` / `set -e` |
-| `-v, --verbose` | 詳細ログ |
+| `--login-only` | Check the login state without changing the profile |
+| `--no-login` | Skip the caller identity check and login, and only apply the switch |
+| `--shell[=posix\|fish]` | Output mode the `awsp init` function uses internally. With no value it prints posix (export / unset for bash / zsh); fish prints `set -gx` / `set -e` |
+| `-v, --verbose` | Verbose logs |
 
-## 端末と出力
+## Terminal and output
 
-- 表は端末幅に収まります。狭ければ優先度の低い列から落とし、それでも超えれば折り返します
-- パイプ先や `NO_COLOR` では装飾を付けません。非 TTY では `COLUMNS` を幅として使います(無ければ 120)
-- 引数なしの `awsp` を非 TTY で呼ぶと対話 UI を起こさず exit 2 で終わります
+- Tables fit the terminal width. On a narrow terminal, the lowest-priority columns drop first; if it still overflows, rows wrap.
+- When piped or with `NO_COLOR`, no styling is applied. On a non-TTY, `COLUMNS` sets the width (120 if unset).
+- Running `awsp` with no arguments on a non-TTY does not start the interactive UI and exits with code 2.

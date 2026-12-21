@@ -2,38 +2,38 @@
 
 ## Prerequisites
 
-- [Task](https://taskfile.dev/)(`task` コマンド)
-- `mise`(go と開発ツールの版を mise.toml で決める)
+- [Task](https://taskfile.dev/) (the `task` command)
+- `mise` (mise.toml pins the versions of go and the dev tools)
 
-## セットアップと日常コマンド
+## Setup and everyday commands
 
 ```bash
-mise install    # go と開発ツール(gofumpt・goimports・golangci-lint・goreleaser)。版は mise.toml
+mise install    # go and dev tools (gofumpt, goimports, golangci-lint, goreleaser); versions in mise.toml
 task fmt
 task lint
 task test
 task build      # ./bin/awsp
-task check      # 整形の確認 + vet + lint + test
+task check      # format check + vet + lint + test
 ```
 
-## コードの置き場所
+## Where the code lives
 
-| ディレクトリ | 役割 |
+| Directory | Role |
 |---|---|
-| `cmd` | CLI エントリとサブコマンド |
-| `internal/awsp` | ユースケースと JSON 出力の型 |
-| `internal/awsconfig` | config の読み取り(profile と sso-session) |
-| `internal/ssocache` | `~/.aws/sso/cache` と `~/.aws/cli/cache` の状態モデル(読み取り専用) |
-| `internal/ssologin` | Authorization Code + PKCE と device code のログイン |
-| `internal/awscli` | STS の呼び出し |
-| `internal/mcp` | MCP サーバー(4 ツール) |
-| `internal/ui` | Lip Gloss v2 の描画部品 |
-| `internal/prompt` | Bubble Tea v2 の対話 UI |
-| `demo` | 紹介動画の Remotion プロジェクト |
+| `cmd` | CLI entry point and subcommands |
+| `internal/awsp` | Use cases and JSON output types |
+| `internal/awsconfig` | Reading the config (profiles and sso-sessions) |
+| `internal/ssocache` | State model for `~/.aws/sso/cache` and `~/.aws/cli/cache` (read-only) |
+| `internal/ssologin` | Authorization Code + PKCE and device code login |
+| `internal/awscli` | STS calls |
+| `internal/mcp` | MCP server (four tools) |
+| `internal/ui` | Lip Gloss v2 rendering parts |
+| `internal/prompt` | Bubble Tea v2 interactive UI |
+| `demo` | Remotion project for the intro video |
 
-コーディング規約は [AGENTS.md](../AGENTS.md)、設計の決定と却下した案は [design.md](./design.md) にあります。
+Coding conventions are in [AGENTS.md](../AGENTS.md). Design decisions and rejected alternatives are in [design.md](./design.md).
 
-## デモ動画
+## Demo video
 
 ```bash
 cd demo
@@ -42,50 +42,50 @@ npm run render   # out/awsp-demo.mp4
 npm run stills   # out/still-*.png
 ```
 
-MP4 と静止画は git に入れません。
+MP4s and stills are not committed to git.
 
-## 変更の反映
+## Landing changes
 
-本人とエージェントは PR を作らず、検証後に `main` に直接 push します。
-別の worktree でも、最新の `origin/main` に変更を載せてから同じ手順で反映できます。
+The owner and agents do not open PRs. They push directly to `main` after verification.
+From a separate worktree, put the change on top of the latest `origin/main` and land it the same way.
 
 ```bash
-# 意図した差分だけをコミットしたことを確認する
+# Confirm that only the intended changes are committed
 git fetch origin main
 git log --oneline origin/main..HEAD
 git diff --stat origin/main HEAD
 
-# 最新の main を含む場合に限り、検証したコミットを反映する
+# Land the verified commits only if they include the latest main
 git merge-base --is-ancestor origin/main HEAD &&
   task check && task build &&
   git push origin HEAD:main
 ```
 
-先に `main` が進んでいた場合は、その変更を取り込んで検証し直します。
-外部からの変更は従来どおり Issue や Pull Request で受け付けます。
-CI は `main` への push と Pull Request で実行されます。
+If `main` has moved ahead, bring in those changes and verify again.
+External contributions are still welcome through Issues and Pull Requests.
+CI runs on pushes to `main` and on Pull Requests.
 
-## リリース
+## Releases
 
-リリースするコミットの CI が成功したことを確認します。
-`main` をチェックアウトしている作業ディレクトリで次を実行します。
+Confirm that CI succeeded on the commit you are releasing.
+Run the following in a working directory with `main` checked out.
 
 ```bash
-# リモートに合わせ、リリース対象のコミットを確認する
+# Sync with the remote and confirm the commit to release
 git pull --ff-only origin main
 git log -1 --oneline
 
-# VERSION に未使用のタグ名を指定する
-task release-tag VERSION="${VERSION:?v で始まる版を指定してください}"
+# Set VERSION to an unused tag name
+task release-tag VERSION="${VERSION:?set a version starting with v}"
 ```
 
-`task release-tag` は、ローカルの `main` が `origin/main` と一致するときだけタグを作成して push します。
-`v*` タグで GoReleaser が GitHub Release を公開し、`kagamirror123/homebrew-tap` の cask を更新します。
-tap の更新には対象リポジトリに書き込める `HOMEBREW_TAP_GITHUB_TOKEN` が必要です。
-配布設定は `task release-check`、配布物は `task release-snapshot` で事前に確認できます。
+`task release-tag` creates and pushes the tag only when the local `main` matches `origin/main`.
+A `v*` tag makes GoReleaser publish a GitHub Release and update the cask in `kagamirror123/homebrew-tap`.
+Updating the tap needs `HOMEBREW_TAP_GITHUB_TOKEN` with write access to that repository.
+Check the release config with `task release-check` and the artifacts with `task release-snapshot` beforehand.
 
-### 依存更新
+### Dependency updates
 
-- Go 本体とモジュールは週次の `deps-update` が検証し、件名を `chore(deps): ` で始めて `main` に直接 push します。
-- GitHub Actions の更新は Dependabot が PR を作り、必須 CI が通ると自動マージされます。
-- `auto-release.yml` が平日 10〜18 時（日本時間）に毎時、`main` の先頭が未タグの依存更新ならパッチ版を公開します。手動でも起動できます。
+- Go itself and Go modules are verified by the weekly `deps-update`, which pushes directly to `main` with a subject starting with `chore(deps): `.
+- Dependabot opens PRs for GitHub Actions updates, and they merge automatically once the required CI passes.
+- `auto-release.yml` runs hourly on weekdays from 10:00 to 18:00 JST and publishes a patch release when the head of `main` is an untagged dependency update. It can also be started by hand.
