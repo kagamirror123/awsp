@@ -16,16 +16,12 @@ type ListProfilesInput struct{}
 // D11: profile の切り替えは人間側のシェルが行う エージェントはここで得た名前を
 // aws コマンドの --profile に渡す
 func (h *handlers) listProfiles(ctx context.Context, _ *sdkmcp.CallToolRequest, _ ListProfilesInput) (*sdkmcp.CallToolResult, awsp.ProfileList, error) {
-	profiles, err := h.deps.Profiles.ProfileDetails(ctx)
-	if err != nil {
-		return nil, awsp.ProfileList{}, err
-	}
-	sessions, err := h.deps.Profiles.SSOSessions(ctx)
+	cfg, err := h.deps.Profiles.Load(ctx)
 	if err != nil {
 		return nil, awsp.ProfileList{}, err
 	}
 
-	list, err := awsp.BuildProfileList(profiles, sessions, awsp.ProfileListOptions{
+	list, err := awsp.BuildProfileList(cfg.Profiles, cfg.Sessions, awsp.ProfileListOptions{
 		ConfigFile:     h.deps.Profiles.ConfigPath(),
 		CurrentProfile: h.deps.currentProfile(),
 		SSOCacheDir:    h.deps.SSOCacheDir,

@@ -25,7 +25,7 @@ awsp を「人間がシェルで切り替える手」に加えて、
 ## 3. 原則
 
 - 公開の汎用ツール。特定個人の config ファイル名や role 名を埋め込まない
-- トークン値・credentials を出力・ログ・MCP の結果に載せない。ログイン時のみ AWS CLI 互換の sso/cache に保存する。状態確認は expiresAt と refreshToken の有無を使い、読み取ったトークン値は公開しない
+- トークン値・credentials を出力・ログ・MCP の結果に載せない。ログイン時のみ AWS CLI 互換の sso/cache に保存する(AWS Credential Daemon に預けたセッションには保存しない。D42)。状態確認は expiresAt と refreshToken の有無を使い、読み取ったトークン値は公開しない
 - 状態確認はローカルファイルのみでネットワークを使わない。ネットワークは whoami と login だけ
 - エラー文には次に打つコマンドを含める
 
@@ -74,6 +74,7 @@ awsp を「人間がシェルで切り替える手」に加えて、
 | D39 | Go モジュールの更新元 | Go モジュールと go 本体(mise.toml)は、作者の個人のリポジトリをまとめて上げる手元の週次の job(deps-update、月曜 10:00 JST)が上げる。公開から 3 日を過ぎた版だけを `go get` し、手元で `task check` を通してから `chore(deps): ` の件名で PR を出し、auto-merge(squash)を予約する。auto-release は author が dependabot のものに加えて、件名が `chore(deps): ` のものにも patch のタグを打つ。Dependabot は github-actions だけにする。gomod の除外が要らなくなったので、dependabot-automerge.yml から Go のメジャーを除く条件を外した | 作者の 9 本の個人のリポジトリの依存を同じ job で上げることにした。Dependabot には冷却期間の指定がなく、公開直後の版を取り込む。job は go 本体も上げ、手元で検証してから PR を出す。Dependabot の PR と違い、PR は作者のトークンで出すので CI もマージ後の push も起動するが、auto-release は D26 の定期実行のまま変えない。squash の件名はコミットが 1 つなら PR のコミットの件名になる(リポジトリの設定が COMMIT_OR_PR_TITLE)ので、件名で見分けられる。`go list -m -u` は同じメジャーの中の更新しか出さない(v2 以降はモジュールのパスが変わる)ので、メジャーの除外は要らない(2026-12-06) |
 | D40 | 開発ツールの版 | gofumpt・goimports・golangci-lint・goreleaser の版は mise.toml の [tools] に置く。手元は `mise install`、CI は mise-action で同じ版を入れ、go も mise.toml の版を使う。release も go は mise.toml の版を使い、キャッシュは復元しない。Taskfile の `tools` と版の固定はやめた | 版を Taskfile と ci.yml の 2 か所に固定していて、週 1 回の依存の更新(D39)では上がらなかった。2026-12-06 に go を 1.27 に上げると、golangci-lint v2.10.1 が go 1.27 の標準ライブラリを読めずに型の検査で落ちた。mise.toml に置けば、依存の更新が冷却期間つきで上げ、mise が配布物を検証し、CI と手元の版がそろう(それまで CI は go.mod の go 1.26.7、手元は mise の 1.26.0 だった)。golangci-lint は公式が go install より配布物のバイナリを勧めている。Taskfile の `tools` は入っていれば入れ直さなかったので、版を上げても手元に古い版が残っていた(2026-12-06) |
 | D41 | 使われない `--set` | 重ねるポリシーのどれにも `{{key}}` が無い `--set key=...` はエラーにし、認証情報を発行しない | 黙って捨てると、ポリシーの取り違えに発行の時点で気づけない。2026-12-09 に作者の環境で、Athena のプリセットを結果の置き場を S3 に持つかどうかで 2 つに分けた。古い `--set results=...` を付けたまま置き場の無い方で発行すると、権限が足りないことに Athena の実行の途中で初めて気づく |
+| D42 | AWS Credential Daemon に預けた SSO | `[sso-session]` の `credential_storage = daemon`、またはそのセッションを使う profile の `credential_daemon` があれば、そのセッションは daemon が持つと判定する(legacy 形式は profile の `credential_daemon`)。判定は `awsconfig.SSOSession.Daemon` の 1 か所に置く。預けたセッションは status / preflight / auth_status の対象から外し、list と TUI は `daemon` と出す。login(CLI / MCP の明示、`current` と切り替えの自動)はキャッシュを読む前に断り、`aws sso login` を案内する。切り替えは SDK で確かめずに続け、`current` / `whoami` は `aws sts get-caller-identity` を案内する。`credential_process` だけの profile は SDK に任せ、awsp はコマンド文字列を持たない。新しいコマンド・依存・JSON の項目は足さない | daemon に預けると、トークンは `~/.aws/sso/cache` に書かれない。awsp がログインすると、預けた選択に反して平文のトークンをファイルに残す。AWS SDK for Go(v1.34 時点)は `credential_daemon` を読めず、`credential_process` より `sso_session` を先に使うので、SDK で確かめると、預ける前に残ったトークンで答えるか、失効と誤って判断する。`credential_storage = file` に戻しても、AWS CLI が profile の `credential_daemon` を消すのは次のサインインなので、それまでは daemon とみなす(2026-12-21) |
 
 ## 5. 却下した案
 
@@ -92,6 +93,7 @@ awsp を「人間がシェルで切り替える手」に加えて、
 ### 6.1 SSO セッション(auth_status / preflight)
 
 入力は `~/.aws/sso/cache/<sha1(sso_session 名)>.json` の `expiresAt` と `refreshToken` の有無のみ。
+AWS Credential Daemon に預けたセッションはファイルに無いので判定しない(D42)。
 legacy 形式(`sso_start_url` 直書き)は `sha1(start URL)` がキー。
 
 | 状態 | 条件 | 表示 |
@@ -157,7 +159,7 @@ CLI は成功時だけ JSON を stdout に出し、URL・承認案内は stderr 
 
 AWS_CONFIG_FILE、JSON、非 TTY、status / preflight、PKCE login、MCP、描画の統一は実装済み。
 派生 config 生成は撤回済み(D15)。2026-09-18 のレビューで認証復旧、破損キャッシュ、MCP の並行処理と期限、JSON 出力、TUI の端末幅への対応を修正した。
-同日に D24〜D28 を実装。2026-09-19 に D29〜D31、2026-09-25 に D32〜D34、2026-11-09 に D35、2026-11-10 に D36、2026-11-11 に D37、2026-11-21 に D38 を実装(D38 は実際のアカウントで、許可・拒否・2 層の重ねと、CloudFormation 経由だけを許す aws:CalledVia の条件が効くことを確認)。2026-12-09 に D41 を実装。bash / zsh の関数は実バイナリで `awsp <profile> --no-login` の反映まで確認した。fish は作者の環境に無く、構文の確認は未実施。
+同日に D24〜D28 を実装。2026-09-19 に D29〜D31、2026-09-25 に D32〜D34、2026-11-09 に D35、2026-11-10 に D36、2026-11-11 に D37、2026-11-21 に D38 を実装(D38 は実際のアカウントで、許可・拒否・2 層の重ねと、CloudFormation 経由だけを許す aws:CalledVia の条件が効くことを確認)。2026-12-09 に D41、2026-12-21 に D42 を実装(D42 は公式文書の設定例とテストで確かめ、実際の daemon では未確認)。bash / zsh の関数は実バイナリで `awsp <profile> --no-login` の反映まで確認した。fish は作者の環境に無く、構文の確認は未実施。
 
 D12 の実 AWS での確認は 2026-09-16 に実施済み: `awsp login <profile>` が書いたキャッシュで `aws sts get-caller-identity --profile <profile>` が成功し、トークンファイルのキーは CLI と同じ 8 個、権限 0600、refreshToken あり。レビュー修正の自動テストでは実 AWS を使わず、OIDC/STS のフェイク、隔離したキャッシュ、localhost のコールバックを使う。
 

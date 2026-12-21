@@ -154,6 +154,11 @@ func ResolveLoginSession(
 // identity を確認して返す。認証エラーまたは opts.Force の場合はログインし直す
 // 対象 profile が分かれば identity を添えて返す
 func Login(ctx context.Context, session awsconfig.SSOSession, profile string, deps LoginDeps, opts LoginOptions) (LoginResult, error) {
+	// daemon が持つセッションは キャッシュを読む前に断る 古いトークンを有効と見なさず ファイルにも書かない(D42)
+	if session.Daemon {
+		return LoginResult{}, daemonLoginError(session, profile)
+	}
+
 	cacheDir := opts.CacheDir
 	if cacheDir == "" {
 		dir, err := ssocache.DefaultCacheDir()

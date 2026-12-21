@@ -26,26 +26,9 @@ func (p ProfileInfo) IsSSO() bool {
 	return p.SSOSession != "" || p.SSOStartURL != "" || p.SSOAccountID != "" || p.SSORoleName != ""
 }
 
-// toConfigProfile は awsconfig.ResolveSession に渡すための変換
-func (p ProfileInfo) toConfigProfile() awsconfig.Profile {
-	return awsconfig.Profile{
-		Name:          p.Name,
-		Region:        p.Region,
-		Output:        p.Output,
-		SSOSession:    p.SSOSession,
-		SSOStartURL:   p.SSOStartURL,
-		SSORegion:     p.SSORegion,
-		SSOAccountID:  p.SSOAccountID,
-		SSORoleName:   p.SSORoleName,
-		RoleARN:       p.RoleARN,
-		SourceProfile: p.SourceProfile,
-	}
-}
-
-// ProfileStore は利用可能な AWS プロファイルと sso-session 一覧を返す
+// ProfileStore は AWS config を 1 回読み 利用可能な AWS プロファイルと sso-session 一覧を返す
 type ProfileStore interface {
-	Profiles(ctx context.Context) ([]Profile, error)
-	Sessions(ctx context.Context) ([]awsconfig.SSOSession, error)
+	Load(ctx context.Context) (ProfileList, awsconfig.Config, error)
 }
 
 // Selector は対話的にプロファイルを選ぶ
@@ -138,12 +121,12 @@ func (r *Runner) Run(ctx context.Context, profileArg string, options RunOptions)
 		return err
 	}
 
-	profileList, err := r.profiles.Profiles(ctx)
+	list, cfg, err := r.profiles.Load(ctx)
 	if err != nil {
 		return err
 	}
 
-	selected, err := r.resolveSelection(ctx, profileArg, profileList)
+	selected, err := r.resolveSelection(ctx, profileArg, list.Profiles)
 	if err != nil {
 		return err
 	}
@@ -157,7 +140,7 @@ func (r *Runner) Run(ctx context.Context, profileArg string, options RunOptions)
 	}
 
 	if !options.SkipLogin {
-		if err := r.ensureLoggedIn(ctx, selected, options.shellMode()); err != nil {
+		if err := r.ensureLoggedIn(ctx, selected, cfg, options); err != nil {
 			return err
 		}
 	}
@@ -203,10 +186,29 @@ func (r *Runner) resolveSelection(ctx context.Context, profileArg string, profil
 	return selected, nil
 }
 
-func (r *Runner) ensureLoggedIn(ctx context.Context, profile string, shellMode bool) error {
+func (r *Runner) ensureLoggedIn(
+	ctx context.Context,
+	profile string,
+	cfg awsconfig.Config,
+	options RunOptions,
+) error {
 	writer := r.stdout
-	if shellMode {
+	if options.shellMode() {
 		writer = r.stderr
+	}
+
+	if session, source := daemonSession(cfg, profile); source != "" {
+		if options.LoginOnly {
+			return daemonLoginError(session, source)
+		}
+		// daemon が持つセッションは SDK で確かめられず ファイルへのログインもしない(D42)
+		// 切り替えは続け 確認とログインは AWS CLI に任せる
+		_, _ = fmt.Fprintln(writer)
+		_, _ = fmt.Fprintln(writer, ui.InfoLine("SSO のトークンは AWS Credential Daemon が持っているため awsp は確認もログインもしません"))
+		_, _ = fmt.Fprintln(writer, ui.InfoLine(fmt.Sprintf(
+			"確認は 'aws sts get-caller-identity --profile %s'、失効したら '%s'", profile, awsCLILoginCommand(session, source),
+		)))
+		return nil
 	}
 
 	// まず SDK で identity を取得して既存セッションの有効性を確認する
@@ -217,15 +219,14 @@ func (r *Runner) ensureLoggedIn(ctx context.Context, profile string, shellMode b
 			return fmt.Errorf("caller identity の取得に失敗: %w", err)
 		}
 
+		session, _, sessionErr := ResolveLoginSession(LoginTarget{Profile: profile}, cfg.Profiles, cfg.Sessions)
+		if sessionErr != nil {
+			return fmt.Errorf("%w: 認証情報を見直してください", sessionErr)
+		}
 		_, _ = fmt.Fprintln(writer)
 		_, _ = fmt.Fprintln(writer, ui.WarnLine("SSO ログインが必要です"))
 		_, _ = fmt.Fprintln(writer, ui.InfoLine("ブラウザ認証を開始します"))
 		_, _ = fmt.Fprintln(writer)
-
-		session, sessionErr := r.resolveSession(ctx, profile)
-		if sessionErr != nil {
-			return sessionErr
-		}
 
 		if r.login == nil {
 			return errors.New("ログイン処理が未設定です")
@@ -248,30 +249,6 @@ func (r *Runner) ensureLoggedIn(ctx context.Context, profile string, shellMode b
 
 	_, _ = fmt.Fprintln(writer, renderIdentityCard(profile, identity, ui.TerminalWidth(writer)))
 	return nil
-}
-
-func (r *Runner) resolveSession(ctx context.Context, profile string) (awsconfig.SSOSession, error) {
-	profiles, err := r.profiles.Profiles(ctx)
-	if err != nil {
-		return awsconfig.SSOSession{}, fmt.Errorf("profile 一覧の取得に失敗: %w", err)
-	}
-	sessions, err := r.profiles.Sessions(ctx)
-	if err != nil {
-		return awsconfig.SSOSession{}, fmt.Errorf("sso-session の取得に失敗: %w", err)
-	}
-
-	for _, p := range profiles {
-		if p.Name != profile {
-			continue
-		}
-		session, ok := awsconfig.ResolveSession(p.toConfigProfile(), sessions)
-		if !ok {
-			return awsconfig.SSOSession{}, fmt.Errorf("profile %q は SSO を使っていません: 認証情報を見直してください", profile)
-		}
-		return session, nil
-	}
-
-	return awsconfig.SSOSession{}, fmt.Errorf("指定プロファイルが見つかりません: %s", profile)
 }
 
 // staticCredentialVars は profile 切り替え時に解除する静的認証情報の環境変数

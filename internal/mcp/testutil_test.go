@@ -24,12 +24,8 @@ type fakeProfileStore struct {
 	configPath string
 }
 
-func (f *fakeProfileStore) ProfileDetails(context.Context) ([]awsconfig.Profile, error) {
-	return f.profiles, nil
-}
-
-func (f *fakeProfileStore) SSOSessions(context.Context) ([]awsconfig.SSOSession, error) {
-	return f.sessions, nil
+func (f *fakeProfileStore) Load(context.Context) (awsconfig.Config, error) {
+	return awsconfig.Config{Profiles: f.profiles, Sessions: f.sessions}, nil
 }
 
 func (f *fakeProfileStore) ConfigPath() string {

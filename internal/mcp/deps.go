@@ -18,8 +18,7 @@ const defaultGrace = 8 * time.Hour
 // ProfileStore は AWS config から profile と sso-session を読み取る
 // *awsconfig.ProfileStore がそのままこれを満たす テストではフェイクに差し替える
 type ProfileStore interface {
-	ProfileDetails(ctx context.Context) ([]awsconfig.Profile, error)
-	SSOSessions(ctx context.Context) ([]awsconfig.SSOSession, error)
+	Load(ctx context.Context) (awsconfig.Config, error)
 	ConfigPath() string
 }
 

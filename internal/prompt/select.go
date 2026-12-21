@@ -431,9 +431,13 @@ func fallbackTime(t *time.Time, location *time.Location) string {
 }
 
 // sessionStateLabel は sso-session の状態を文字列にする SSO を使わない profile は "-"(D9)
+// AWS Credential Daemon が持つセッションは awsp が判定しないので "daemon"(D42)
 func sessionStateLabel(p awsp.Profile) string {
 	if !p.IsSSO() {
 		return "-"
+	}
+	if p.CredentialDaemon {
+		return daemonStateLabel
 	}
 	if p.SessionState == "" {
 		return string(ssocache.StateUnknown)
@@ -441,14 +445,20 @@ func sessionStateLabel(p awsp.Profile) string {
 	return string(p.SessionState)
 }
 
+// daemonStateLabel は AWS Credential Daemon が持つセッションの状態の表示(D42)
+const daemonStateLabel = "daemon"
+
 // stateMarker は D9 の一覧行/詳細で使う状態マークを返す
 // SSO セッションの状態は ok 🟢 / warning 🟡 / error 🔴 / unknown ⚪ SSO を使わない profile は 🪪
+// AWS Credential Daemon が持つセッションは 🔐(D42)
 func stateMarker(p awsp.Profile) string {
 	switch {
 	case p.Name == UnsetOption:
 		return "🧹"
 	case !p.IsSSO():
 		return "🪪"
+	case p.CredentialDaemon:
+		return "🔐"
 	default:
 		switch p.SessionState {
 		case ssocache.StateOK:

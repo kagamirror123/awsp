@@ -40,11 +40,7 @@ type LoginOutput = awsp.LoginResult
 // 既に有効なら profile の identity を確認して返す(D4)
 // 未確立なら loginManager 経由で認可フローを開始/合流し 呼び出し側の timeout まで待つ(D3 D13)
 func (h *handlers) login(ctx context.Context, req *sdkmcp.CallToolRequest, in LoginInput) (*sdkmcp.CallToolResult, LoginOutput, error) {
-	profiles, err := h.deps.Profiles.ProfileDetails(ctx)
-	if err != nil {
-		return nil, LoginOutput{}, err
-	}
-	sessions, err := h.deps.Profiles.SSOSessions(ctx)
+	cfg, err := h.deps.Profiles.Load(ctx)
 	if err != nil {
 		return nil, LoginOutput{}, err
 	}
@@ -52,7 +48,7 @@ func (h *handlers) login(ctx context.Context, req *sdkmcp.CallToolRequest, in Lo
 	session, profile, err := awsp.ResolveLoginSession(awsp.LoginTarget{
 		Profile:        in.Profile,
 		SSOSessionName: in.SSOSession,
-	}, profiles, sessions)
+	}, cfg.Profiles, cfg.Sessions)
 	if err != nil {
 		return nil, LoginOutput{}, err
 	}

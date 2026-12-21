@@ -32,9 +32,13 @@ region = us-east-1
 	}
 
 	store := NewProfileStore(configPath)
-	got, err := store.Profiles(context.Background())
+	cfg, err := store.Load(context.Background())
 	if err != nil {
-		t.Fatalf("Profiles が失敗: %v", err)
+		t.Fatalf("Load が失敗: %v", err)
+	}
+	got := make([]string, 0, len(cfg.Profiles))
+	for _, profile := range cfg.Profiles {
+		got = append(got, profile.Name)
 	}
 
 	want := []string{"dev", "prod"}
@@ -66,10 +70,11 @@ source_profile = base
 	}
 
 	store := NewProfileStore(configPath)
-	got, err := store.ProfileDetails(context.Background())
+	cfg, err := store.Load(context.Background())
 	if err != nil {
-		t.Fatalf("ProfileDetails が失敗: %v", err)
+		t.Fatalf("Load が失敗: %v", err)
 	}
+	got := cfg.Profiles
 
 	want := []Profile{
 		{
@@ -145,10 +150,11 @@ sso_role_name = AdministratorAccess
 	}
 
 	store := NewProfileStore(configPath)
-	got, err := store.SSOSessions(context.Background())
+	cfg, err := store.Load(context.Background())
 	if err != nil {
-		t.Fatalf("SSOSessions が失敗: %v", err)
+		t.Fatalf("Load が失敗: %v", err)
 	}
+	got := cfg.Sessions
 
 	want := []SSOSession{
 		{
@@ -236,6 +242,85 @@ func TestResolveSession(t *testing.T) {
 			t.Fatal("SSO を使わない profile なのに ok=true")
 		}
 	})
+}
+
+// TestLoad_CredentialDaemon は SSO のトークンを AWS Credential Daemon が持つ sso-session の判定を固定する
+// [sso-session] の credential_storage と profile の credential_daemon のどちらでも daemon になる
+func TestLoad_CredentialDaemon(t *testing.T) {
+	t.Parallel()
+
+	configPath := filepath.Join(t.TempDir(), "config")
+	content := `[sso-session stored]
+sso_start_url = https://stored.awsapps.com/start
+sso_region = us-east-1
+credential_storage = daemon
+
+[sso-session pointed]
+sso_start_url = https://pointed.awsapps.com/start
+sso_region = us-east-1
+credential_storage = file
+
+[sso-session files]
+sso_start_url = https://files.awsapps.com/start
+sso_region = us-east-1
+
+[profile a]
+sso_session = stored
+sso_account_id = 111122223333
+sso_role_name = Dev
+
+[profile b]
+sso_session = pointed
+sso_account_id = 111122223333
+sso_role_name = Dev
+credential_daemon = sso.pointed
+
+[profile c]
+sso_session = pointed
+sso_account_id = 444455556666
+sso_role_name = ReadOnly
+
+[profile d]
+sso_session = files
+sso_account_id = 111122223333
+sso_role_name = Dev
+
+[profile legacy]
+sso_start_url = https://legacy.awsapps.com/start
+sso_region = us-east-1
+sso_account_id = 111122223333
+sso_role_name = Dev
+credential_daemon = sso.legacy
+`
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("config 作成に失敗: %v", err)
+	}
+
+	cfg, err := NewProfileStore(configPath).Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load が失敗: %v", err)
+	}
+
+	gotSessions := map[string]bool{}
+	for _, session := range cfg.Sessions {
+		gotSessions[session.Name] = session.Daemon
+	}
+	wantSessions := map[string]bool{"stored": true, "pointed": true, "files": false}
+	if !reflect.DeepEqual(gotSessions, wantSessions) {
+		t.Fatalf("sso-session の Daemon が想定外\nwant=%v\ngot=%v", wantSessions, gotSessions)
+	}
+
+	// 同じセッションの profile は credential_daemon が無くても共有のセッションを daemon として扱う
+	for _, profile := range cfg.Profiles {
+		session, ok := ResolveSession(profile, cfg.Sessions)
+		if !ok {
+			t.Fatalf("profile %s の sso-session を解決できない", profile.Name)
+		}
+		want := profile.Name != "d"
+		if session.Daemon != want {
+			t.Errorf("profile %s の Daemon=%v want %v", profile.Name, session.Daemon, want)
+		}
+	}
 }
 
 func TestSSOSession_DualStack(t *testing.T) {

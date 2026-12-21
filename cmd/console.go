@@ -40,16 +40,12 @@ func newConsoleCmd() *cobra.Command {
 			}
 
 			profileStore := newProfileStore()
-			profiles, err := profileStore.ProfileDetails(cmd.Context())
-			if err != nil {
-				return err
-			}
-			sessions, err := profileStore.SSOSessions(cmd.Context())
+			cfg, err := profileStore.Load(cmd.Context())
 			if err != nil {
 				return err
 			}
 
-			profile, session, err := findSSOProfile(profileName, profiles, sessions)
+			profile, session, err := findSSOProfile(profileName, cfg.Profiles, cfg.Sessions)
 			if err != nil {
 				return err
 			}

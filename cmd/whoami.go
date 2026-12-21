@@ -26,8 +26,16 @@ func newWhoamiCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			client := awscli.NewClient()
+			// daemon が持つセッションの profile は SDK で確かめず AWS CLI を案内する(D42)
+			cfg, err := newProfileStore().Load(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := awsp.DaemonIdentityError(cfg, profile); err != nil {
+				return err
+			}
 
+			client := awscli.NewClient()
 			identity, err := awsp.Whoami(cmd.Context(), client, profile)
 			if err != nil {
 				return err

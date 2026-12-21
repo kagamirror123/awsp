@@ -44,19 +44,15 @@ func newLoginCmdWithRunner(opts *rootOptions, runLogin loginRunner) *cobra.Comma
 			}
 
 			profileStore := newProfileStore()
-			profiles, err := profileStore.ProfileDetails(cmd.Context())
-			if err != nil {
-				return err
-			}
-			sessions, err := profileStore.SSOSessions(cmd.Context())
+			cfg, err := profileStore.Load(cmd.Context())
 			if err != nil {
 				return err
 			}
 
 			session, profile, err := awsp.ResolveLoginSession(
 				awsp.LoginTarget{Profile: profileArg, SSOSessionName: ssoSessionName},
-				profiles,
-				sessions,
+				cfg.Profiles,
+				cfg.Sessions,
 			)
 			if err != nil {
 				return err

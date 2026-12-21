@@ -14,15 +14,15 @@ func completeProfileNames(cmd *cobra.Command, args []string, toComplete string) 
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 
-	names, err := newProfileStore().Profiles(cmd.Context())
+	cfg, err := newProfileStore().Load(cmd.Context())
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveError
 	}
 
-	candidates := make([]string, 0, len(names))
-	for _, name := range names {
-		if strings.HasPrefix(name, toComplete) {
-			candidates = append(candidates, name)
+	candidates := make([]string, 0, len(cfg.Profiles))
+	for _, profile := range cfg.Profiles {
+		if strings.HasPrefix(profile.Name, toComplete) {
+			candidates = append(candidates, profile.Name)
 		}
 	}
 	return candidates, cobra.ShellCompDirectiveNoFileComp

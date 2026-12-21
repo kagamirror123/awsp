@@ -35,7 +35,7 @@ func TestEnsureKnownProfile(t *testing.T) {
 	t.Run("存在するプロファイルは通過", func(t *testing.T) {
 		setHomeWithAWSConfig(t, "[profile dev]\nregion = ap-northeast-1\n")
 
-		err := ensureKnownProfile(context.Background(), "dev", "env")
+		_, err := ensureKnownProfile(context.Background(), "dev", "env")
 		if err != nil {
 			t.Fatalf("ensureKnownProfile が失敗: %v", err)
 		}
@@ -44,7 +44,7 @@ func TestEnsureKnownProfile(t *testing.T) {
 	t.Run("環境変数由来で未登録なら unset を促す", func(t *testing.T) {
 		setHomeWithAWSConfig(t, "[profile dev]\nregion = ap-northeast-1\n")
 
-		err := ensureKnownProfile(context.Background(), "missing", "env")
+		_, err := ensureKnownProfile(context.Background(), "missing", "env")
 		if err == nil {
 			t.Fatal("未登録なのにエラーにならなかった")
 		}

@@ -25,48 +25,17 @@ func newListCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			profileStore := newProfileStore()
 
-			if jsonOutput {
-				profiles, err := profileStore.ProfileDetails(cmd.Context())
-				if err != nil {
-					return err
-				}
-				sessions, err := profileStore.SSOSessions(cmd.Context())
-				if err != nil {
-					return err
-				}
-
-				ssoCacheDir, err := ssocache.DefaultCacheDir()
-				if err != nil {
-					return err
-				}
-				cliCacheDir, err := cliCacheDirOrEmpty()
-				if err != nil {
-					return err
-				}
-
-				list, err := awsp.BuildProfileList(profiles, sessions, awsp.ProfileListOptions{
-					ConfigFile:     profileStore.ConfigPath(),
-					CurrentProfile: os.Getenv("AWS_PROFILE"),
-					SSOCacheDir:    ssoCacheDir,
-					CLICacheDir:    cliCacheDir,
-					Grace:          defaultGrace,
-				})
-				if err != nil {
-					return err
-				}
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(list)
-			}
-
-			// 人間向け表示は D9 の状態/認証情報取得を足すため
-			// profileStoreAdapter で awsp.BuildProfileList 相当の情報を埋めた Profile を使う
-			profiles, err := (profileStoreAdapter{store: profileStore}).Profiles(cmd.Context())
+			list, _, err := (profileStoreAdapter{store: profileStore}).Load(cmd.Context())
 			if err != nil {
 				return err
+			}
+			if jsonOutput {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(list)
 			}
 
 			out := ui.NewWriter(cmd.OutOrStdout())
 			_, _ = fmt.Fprintln(out)
-			_, _ = fmt.Fprintln(out, renderProfileList(profiles, out))
+			_, _ = fmt.Fprintln(out, renderProfileList(list.Profiles, out))
 			return nil
 		},
 	}
@@ -135,6 +104,10 @@ func renderProfileList(profiles []awsp.Profile, stdout io.Writer) string {
 func profileStateBadge(profile awsp.Profile) string {
 	if !profile.IsSSO() {
 		return "🪪"
+	}
+	// AWS Credential Daemon が持つセッションは awsp が判定しない(D42)
+	if profile.CredentialDaemon {
+		return ui.Badge(ui.BadgeUnknown, "daemon")
 	}
 
 	switch profile.SessionState {
