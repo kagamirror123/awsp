@@ -24,7 +24,7 @@ jobs:
       # go は CI と同じ mise.toml の版を使う(D40)。配布物を作るジョブではキャッシュを復元しない
       # (キャッシュに混ざった物が成果物に入るのを防ぐ。mise-action の README の勧め)
       - name: Setup Go
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: go
           cache: false
