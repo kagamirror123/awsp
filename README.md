@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/c5d0397e-0774-4040-b3ea-40bba1de78f0
 
 - **選んで切り替える。** 一覧から選ぶか `awsp <profile>`。切り替えた瞬間に caller identity を確認して表示
 - **認証状態がひと目で分かる。** 各 profile に 🟢🟡🔴 と認証情報取得時刻。判定はローカルだけで、ネットワークを使わない
-- **ログインはブラウザで 1 クリック。** Authorization Code + PKCE を Go で内製。aws CLI は不要で、キャッシュは CLI と完全互換
+- **通常の SSO ログインはブラウザで承認。** Authorization Code + PKCE を Go で内製。AWS CLI と同じ形式でキャッシュを保存
 - **コンソールも 1 コマンド。** `awsp console` で、いまの profile の account / role のままマネジメントコンソールが開く。Slack で渡された URL も正しいアカウントで開ける
 - **AI エージェントの道具になる。** `awsp mcp` で `auth_status` / `list_profiles` / `whoami` / `login`。`login` は人の承認を待ってから返る
 - **人間と AI で権限を分けられる。** `AWS_CONFIG_FILE` を尊重するので、エージェントには読み取り専用の config だけを見せられる
@@ -73,19 +73,19 @@ $ awsp list
 📚 Available profiles
 total=3  current=dev
 
-╭──────────┬────────────────┬──────────────┬─────────────────────┬────────┬───────┬─────────╮
-│ Profile  │ Region         │ Account      │ Role                │ Source │ State │ Expires │
-├──────────┼────────────────┼──────────────┼─────────────────────┼────────┼───────┼─────────┤
-│ ▶ dev    │ us-west-2      │ 123456789012 │ AdministratorAccess │ -      │ ok    │ 51m     │
-│   legacy │ ap-northeast-1 │ -            │ -                   │ dev    │ 🪪    │ -       │
-│   prod   │ ap-northeast-1 │ 210987654321 │ ReadOnlyAccess      │ -      │ ok    │ 51m     │
-╰──────────┴────────────────┴──────────────┴─────────────────────┴────────┴───────┴─────────╯
+╭───────────┬────────────────┬──────────────┬─────────────────────┬────────┬─────────┬─────────╮
+│ Profile   │ Region         │ Account      │ Role                │ Source │ State   │ Fetched │
+├───────────┼────────────────┼──────────────┼─────────────────────┼────────┼─────────┼─────────┤
+│ ▶ dev     │ us-west-2      │ 123456789012 │ AdministratorAccess │ -      │ unknown │ -       │
+│   dev-sdk │ us-west-2      │ -            │ -                   │ -      │ 🪪      │ -       │
+│   prod    │ ap-northeast-1 │ 210987654321 │ ReadOnlyAccess      │ -      │ daemon  │ -       │
+╰───────────┴────────────────┴──────────────┴─────────────────────┴────────┴─────────┴─────────╯
 ```
 
 | コマンド | 何をするか |
 |---|---|
 | `awsp` | 対話 UI。文字で絞り込み、↑↓ で移動、Enter で決定 |
-| `awsp <profile>` | 直接切り替え。失効していれば自動でログイン |
+| `awsp <profile>` | 直接切り替え。ファイル管理の SSO が失効していれば自動でログイン |
 | `awsp status` | sso-session ごとの有効・失効。自動更新が効かないときは残り時間も |
 | `awsp login [profile]` | ブラウザで承認するだけ。有効なら何もしない |
 | `awsp current` / `awsp whoami [profile]` | caller identity。`whoami` は自動ログインしない |
@@ -95,7 +95,7 @@ total=3  current=dev
 | `awsp preflight` | 1 行と exit code。フックやスクリプト向け |
 | `awsp mcp` | MCP サーバー(stdio) |
 
-`current` / `list` / `status` / `login` / `whoami` は `--json` で機械可読になります。詳しくは **[docs/usage.md](docs/usage.md)**。
+`current` / `list` / `status` / `login` / `whoami` / `console` は `--json` で機械可読になります。詳しくは **[docs/usage.md](docs/usage.md)**。
 
 | シェル | 連携の 1 行 |
 |---|---|
@@ -107,34 +107,9 @@ total=3  current=dev
 
 ### AWS Credential Daemon を使う
 
-切り替え時に本人確認も行うには、[AWS の手順](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-credsd-credential-process.html)で `credsd` を起動し、認証情報を登録します。
-次の例では登録名が `work` です。`creds` の絶対パスとリージョンは環境に合わせてください。
-
-```ini
-[profile work-sdk]
-region = ap-northeast-1
-credential_process = /Users/alice/.local/bin/creds get --credential work --format credential-process
-```
-
-この profile には `sso_session` を併記しません。`awsp whoami work-sdk` で接続先を確認できます。
-
-#### AWS CLI が管理する SSO
-
-[AWS Credential Daemon](https://docs.aws.amazon.com/cli/latest/userguide/cli-authentication-credsd.html)(プレビュー)に預けた sso-session は、トークンが `~/.aws/sso/cache` に無いので、awsp は状態の判定もログインもしません。
-預けたかどうかは、`[sso-session]` の `credential_storage = daemon` か、そのセッションを使う profile の `credential_daemon` で決めます。
-
-| 操作 | 預けた sso-session の profile での動き |
-|---|---|
-| `awsp <profile>` | 確認とログインをせずに切り替え、AWS CLI のコマンドを案内する |
-| `awsp list` / TUI | 状態を `daemon`(TUI は 🔐)と表示する |
-| `awsp status` / `preflight` / `auth_status` | 判定の対象から外す |
-| `awsp login` / MCP の `login` | ファイルに保存しないよう断り、`aws sso login --profile <profile>` を案内する |
-| `awsp scoped` | 発行を中止する。元の profile には上記の `work-sdk` のような設定を使う |
-| `awsp current` / `whoami` | `aws sts get-caller-identity --profile <profile>` を案内する |
-
-AWS SDK for Go は `credential_daemon` を読めず、`credential_process` より `sso_session` を先に使います。
-そのため awsp から確かめると、残った古いトークンで答えるか、失効と誤って判断します。
-`credential_process` だけの profile は SDK がそのまま読むので、これまでどおり動きます。
+`credsd` 経由で接続先を確認するには、`credential_process` 専用の profile を追加します。
+AWS CLI がデーモンに預けた SSO の profile では、awsp は認証を確認せずに切り替えます。
+[設定例とログイン方法](docs/configuration.md#aws-credential-daemon)を参照してください。
 
 ## 🤖 AI エージェントから使う
 

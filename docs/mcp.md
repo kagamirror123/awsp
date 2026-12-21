@@ -29,6 +29,11 @@ args = ["mcp"]
 
 出力は CLI の `--json` と同じ型で、outputSchema 付きです。トークン値や credentials はどのツールの結果にも含まれません。
 
+[デーモン管理の SSO](configuration.md#aws-credential-daemon) は `auth_status` の判定対象から外れます。
+`list_profiles` と `list --json` はこの場合に `sessionState` を省略し、デーモンを示す項目も返しません。
+状態の省略だけで未ログインと判断しないでください。
+`login` と `whoami` は AWS CLI の操作を案内します。`credential_process` 専用の profile は `whoami` で確認できます。
+
 ### `login` の挙動
 
 - 期限内なら profile 指定時に STS で確認して `status: "ok"`。認証エラーなら再ログインし、通信障害や権限不足では元のエラーを返す

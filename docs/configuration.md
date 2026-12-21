@@ -19,6 +19,34 @@ sso_role_name = AdministratorAccess
 
 `sso_session` を使わず profile に `sso_start_url` を直書きする旧形式も読めます。
 
+## AWS Credential Daemon
+
+### 認証を確認して切り替える
+
+[AWS の手順](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-credsd-credential-process.html)で `credsd` を起動し、使うアカウントとロールを登録します。
+以下は既存の `dev` を残し、登録名 `work` の認証情報を別名で使う例です。
+`creds` の絶対パスは `command -v creds` で確認してください。
+
+```ini
+[profile dev-sdk]
+region = us-west-2
+credential_process = /Users/alice/.local/bin/creds get --quiet --credential work --format credential-process
+```
+
+この profile に `sso_session` を併記すると、Go SDK が SSO を優先します。
+`awsp whoami dev-sdk` で接続先を確認してから `awsp dev-sdk` で切り替えます。
+再認証には `creds login --credential work` を使います。
+
+### AWS CLI がデーモンに預けた SSO を切り替える
+
+[AWS CLI の設定](https://docs.aws.amazon.com/cli/latest/userguide/cli-authentication-credsd.html)で
+`[sso-session]` に `credential_storage = daemon` があるか、共有する profile に `credential_daemon` があると、awsp はその SSO のキャッシュを判定しません。
+古いファイルが残っていても使いません。
+
+- `awsp <profile>` は確認を省いて切り替えます。接続先は `aws sts get-caller-identity --profile <profile>` で確認します。
+- ログインにはデーモン対応の AWS CLI で `aws sso login --profile <profile>` を使います。awsp はトークンをファイルに保存しません。
+- `current`、`whoami`、`--login-only`、`scoped` は処理を中止します。`source_profile` 経由でも同じです。SDK から使うときは上の `dev-sdk` のように設定してください。
+
 ## role + source_profile
 
 ```ini

@@ -7,18 +7,19 @@
 - `awsp` は AWS プロファイル切り替え CLI
 - `~/.aws/config`(`AWS_CONFIG_FILE` があればそちら)の profile を選択して利用する
 - caller identity は AWS SDK v2 で確認する
-- SSO セッション開始は aws CLI を使わず `internal/ssologin`(SDK 内製、既定は Authorization Code + PKCE)で行う
+- ファイルで管理する SSO のセッション開始は aws CLI を使わず `internal/ssologin`(SDK 内製、既定は Authorization Code + PKCE)で行う
+- AWS Credential Daemon に預けた SSO はローカルキャッシュで判定せず、awsp からログインしない。`credential_process` 専用の profile は SDK に任せる。[設定例](docs/configuration.md) と [設計判断](docs/design.md) を参照。
 
 ## リポジトリ前提
 
 - 公開リポジトリ: `kagamirror123/awsp`
 - ドキュメントや設定で旧オーナーや組織名を残さない
 
-## ブランチ運用
+## 変更の反映
 
-- デフォルトブランチ: `main`
-- 作業ブランチ: `feature/*`
-- 例: `feature/readme-toc` `feature/list-ui-polish`
+- 本人とエージェントは検証後に `main` へ直接 push する。本人が指定しない限り、PR は作らない。共通スキルの PR 手順よりこの運用を優先する。
+- 別の worktree では最新の `origin/main` を起点にし、検証したコミットを `git push origin HEAD:main` で反映する。先に進んでいたら載せ直して再検証する。force push はしない。
+- リリースは [開発手順](docs/development.md) に従い、対象のコミットと CI の成功を確かめてから `main` で行う。
 
 ## コミット規約
 
@@ -51,7 +52,7 @@
 
 - `cmd`: CLI エントリとサブコマンド
 - `internal/awsp`: ユースケースと JSON 出力の型
-- `internal/awscli`: SDK 呼び出し(caller identity 確認)
+- `internal/awscli`: STS による本人確認と権限を絞った認証情報の発行
 - `internal/awsconfig`: `~/.aws/config` の読み取り(profile と sso-session)
 - `internal/ssocache`: `~/.aws/sso/cache` `~/.aws/cli/cache` の状態モデル(読み取り専用 ネットワーク禁止)
 - `internal/ssologin`: SSO ログインフローの実装。既定は Authorization Code + PKCE、`--use-device-code` で device authorization flow に切り替え
@@ -69,28 +70,21 @@
 - `awsp login [profile]`
 - `awsp whoami [profile]`(省略時は AWS_PROFILE)
 - `awsp console [profile] [url]`(アクセスポータルの deep link でコンソールを開く。D31)
+- `awsp scoped --profile <profile> --policy <名前> --reason <用途> -- <コマンド>`
 - `awsp mcp`
 - `awsp init zsh|bash|fish`
 - `awsp completion zsh|bash|fish`(profile 名の補完付き。D29)
 
-## 開発コマンド
-
-- `mise install`(go と開発ツール。版は mise.toml。D40)
-- `task fmt`
-- `task lint`
-- `task test`
-- `task check`
-
 ## 変更時のチェック
 
-1. `task fmt`
-2. `task lint`
-3. `task test`
-4. `task build`
+1. 初回やツールの更新時は `mise install` で [mise.toml](mise.toml) の版をそろえる。
+2. Go の変更を `task fmt` で整形する。
+3. `task check`（整形の確認、vet、lint、test）と `task build` を通す。
+4. CLI の変更は一時的な `HOME` と `AWS_CONFIG_FILE` で `./bin/awsp` の表示と終了コードを確かめる。
 
 ## 備考
 
 - `Taskfile` は `mise` がある場合に自動で `mise exec` を使う
 - `awsp init zsh|bash|fish` で関数を導入すると `awsp <profile>` 実行時に親シェルへ反映される
 - `--shell` はその関数が内部で使う出力モード。値なしは posix(export / unset)、`--shell=fish` は set -gx / set -e
-- 配布は darwin / linux のみ(Windows は D25 で対象外)。依存更新は、Go モジュールと go 本体を作者の手元の週次の job が、Actions を Dependabot が PR にし、CI 通過で auto-merge → patch を自動タグしてリリース(D26・D39)
+- 配布は darwin / linux のみ(Windows は D25 で対象外)。依存更新の経路は [開発手順](docs/development.md) を参照。

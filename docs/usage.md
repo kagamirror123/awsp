@@ -33,6 +33,7 @@ awsp completion fish > ~/.config/fish/completions/awsp.fish
 | 🟡 | 期限切れだが refresh token がある。ログインするとき、ブラウザを開く前にこれで更新を試みる(成功は未確認) |
 | 🔴 | 失効。ログインが必要 |
 | ⚪ | 未ログイン |
+| 🔐 | AWS CLI がデーモンに預けた SSO。一覧では `daemon` と表示 |
 | 🪪 | SSO を使わない profile(静的認証情報や `source_profile`) |
 
 ```text
@@ -41,16 +42,18 @@ $ awsp list
 📚 Available profiles
 total=3  current=dev
 
-╭──────────┬────────────────┬──────────────┬─────────────────────┬────────┬───────┬─────────╮
-│ Profile  │ Region         │ Account      │ Role                │ Source │ State │ Expires │
-├──────────┼────────────────┼──────────────┼─────────────────────┼────────┼───────┼─────────┤
-│ ▶ dev    │ us-west-2      │ 123456789012 │ AdministratorAccess │ -      │ ok    │ 51m     │
-│   legacy │ ap-northeast-1 │ -            │ -                   │ dev    │ 🪪    │ -       │
-│   prod   │ ap-northeast-1 │ 210987654321 │ ReadOnlyAccess      │ -      │ ok    │ 51m     │
-╰──────────┴────────────────┴──────────────┴─────────────────────┴────────┴───────┴─────────╯
+╭───────────┬────────────────┬──────────────┬─────────────────────┬────────┬─────────┬─────────╮
+│ Profile   │ Region         │ Account      │ Role                │ Source │ State   │ Fetched │
+├───────────┼────────────────┼──────────────┼─────────────────────┼────────┼─────────┼─────────┤
+│ ▶ dev     │ us-west-2      │ 123456789012 │ AdministratorAccess │ -      │ unknown │ -       │
+│   dev-sdk │ us-west-2      │ -            │ -                   │ -      │ 🪪      │ -       │
+│   prod    │ ap-northeast-1 │ 210987654321 │ ReadOnlyAccess      │ -      │ daemon  │ -       │
+╰───────────┴────────────────┴──────────────┴─────────────────────┴────────┴─────────┴─────────╯
 ```
 
-切り替えると caller identity を確認して表示します。
+通常は切り替え時に caller identity を確認して表示します。
+[デーモン管理の SSO](configuration.md#aws-credential-daemon) は確認せずに切り替えます。
+`status` と `preflight` の判定対象にも含まれません。
 
 ```text
 $ awsp dev

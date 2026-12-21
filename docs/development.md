@@ -13,7 +13,7 @@ task fmt
 task lint
 task test
 task build      # ./bin/awsp
-task check      # fmt + lint + test
+task check      # 整形の確認 + vet + lint + test
 ```
 
 ## コードの置き場所
@@ -44,25 +44,48 @@ npm run stills   # out/still-*.png
 
 MP4 と静止画は git に入れません。
 
-## リリース
+## 変更の反映
+
+本人とエージェントは PR を作らず、検証後に `main` に直接 push します。
+別の worktree でも、最新の `origin/main` に変更を載せてから同じ手順で反映できます。
 
 ```bash
-task release-check
-task release-snapshot
+# 意図した差分だけをコミットしたことを確認する
+git fetch origin main
+git log --oneline origin/main..HEAD
+git diff --stat origin/main HEAD
+
+# 最新の main を含む場合に限り、検証したコミットを反映する
+git merge-base --is-ancestor origin/main HEAD &&
+  task check && task build &&
+  git push origin HEAD:main
 ```
 
-- CI: `main` push / Pull Request で format lint test
-- CD: `v*` タグ push で GoReleaser が GitHub Release を作成し、Homebrew tap(`kagamirror123/homebrew-tap`)の cask を更新
-- 依存の更新の PR(Go モジュールと go 本体は作者の手元の週次の job が `chore(deps): ` の件名で出し、Actions は Dependabot が出す)は CI 通過で自動マージされる。マージ後は定期実行の `auto-release.yml`(平日 10〜18 時 JST に毎時)が main の HEAD を見て、未タグかつ依存の更新なら patch を自動タグしてリリースする。手動で起動するなら Actions の workflow_dispatch
-- tap の更新には Secrets の `HOMEBREW_TAP_GITHUB_TOKEN`(homebrew-tap への contents: write を持つ fine-grained PAT)が必要
+先に `main` が進んでいた場合は、その変更を取り込んで検証し直します。
+外部からの変更は従来どおり Issue や Pull Request で受け付けます。
+CI は `main` への push と Pull Request で実行されます。
 
-## Contributing
+## リリース
 
-Issue / Pull Request を歓迎します。大きめの変更は先に Issue で方針共有してもらえると助かります。
+リリースするコミットの CI が成功したことを確認します。
+`main` をチェックアウトしている作業ディレクトリで次を実行します。
 
-1. `feature/*` ブランチを作る
-2. 実装する
-3. `task check` を通す
-4. 変更内容を説明する Pull Request を作る
+```bash
+# リモートに合わせ、リリース対象のコミットを確認する
+git pull --ff-only origin main
+git log -1 --oneline
 
-コミットメッセージは `type(scope): メッセージ` の形で、本文は日本語です。
+# VERSION に未使用のタグ名を指定する
+task release-tag VERSION="${VERSION:?v で始まる版を指定してください}"
+```
+
+`task release-tag` は、ローカルの `main` が `origin/main` と一致するときだけタグを作成して push します。
+`v*` タグで GoReleaser が GitHub Release を公開し、`kagamirror123/homebrew-tap` の cask を更新します。
+tap の更新には対象リポジトリに書き込める `HOMEBREW_TAP_GITHUB_TOKEN` が必要です。
+配布設定は `task release-check`、配布物は `task release-snapshot` で事前に確認できます。
+
+### 依存更新
+
+- Go 本体とモジュールは週次の `deps-update` が検証し、件名を `chore(deps): ` で始めて `main` に直接 push します。
+- GitHub Actions の更新は Dependabot が PR を作り、必須 CI が通ると自動マージされます。
+- `auto-release.yml` が平日 10〜18 時（日本時間）に毎時、`main` の先頭が未タグの依存更新ならパッチ版を公開します。手動でも起動できます。
