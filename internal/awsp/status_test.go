@@ -225,7 +225,7 @@ func TestBuildStatusReport_NoSessionsIsOK(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("exitCode が想定外: %d", exitCode)
 	}
-	if line != "awsp preflight: AWS SSO 設定なし" {
+	if line != "awsp preflight: ローカルで判定する AWS SSO セッションなし" {
 		t.Fatalf("PreflightLine が想定外: %s", line)
 	}
 }

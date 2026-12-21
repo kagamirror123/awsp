@@ -53,11 +53,7 @@ func newStatusCmd() *cobra.Command {
 func loadStatusReport(ctx context.Context, grace time.Duration) (awsp.StatusReport, error) {
 	profileStore := newProfileStore()
 
-	profiles, err := profileStore.ProfileDetails(ctx)
-	if err != nil {
-		return awsp.StatusReport{}, err
-	}
-	sessions, err := profileStore.SSOSessions(ctx)
+	cfg, err := profileStore.Load(ctx)
 	if err != nil {
 		return awsp.StatusReport{}, err
 	}
@@ -67,7 +63,7 @@ func loadStatusReport(ctx context.Context, grace time.Duration) (awsp.StatusRepo
 		return awsp.StatusReport{}, err
 	}
 
-	return awsp.BuildStatusReport(profiles, sessions, awsp.StatusOptions{
+	return awsp.BuildStatusReport(cfg.Profiles, cfg.Sessions, awsp.StatusOptions{
 		ConfigFile: profileStore.ConfigPath(),
 		CacheDir:   cacheDir,
 		Grace:      grace,
@@ -86,7 +82,7 @@ func renderStatusReport(report awsp.StatusReport, stdout io.Writer) string {
 	}
 
 	if len(report.Sessions) == 0 {
-		lines = append(lines, ui.WarnLine("SSO セッションが見つかりません"))
+		lines = append(lines, ui.WarnLine("ローカルで判定する SSO セッションはありません"))
 		return strings.Join(lines, "\n")
 	}
 

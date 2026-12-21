@@ -18,6 +18,9 @@ const (
 
 	// defaultSSORegistrationScope は sso_registration_scopes 未設定時の既定値
 	defaultSSORegistrationScope = "sso:account:access"
+
+	// credentialStorageDaemon は credential_storage で AWS Credential Daemon に預けることを表す値
+	credentialStorageDaemon = "daemon"
 )
 
 // Profile は ~/.aws/config から抽出した profile 情報
@@ -33,6 +36,9 @@ type Profile struct {
 	SSORoleName   string `json:"ssoRoleName,omitempty"`
 	RoleARN       string `json:"roleArn,omitempty"`
 	SourceProfile string `json:"sourceProfile,omitempty"`
+	// CredentialDaemon は credential_daemon があり 認証情報を AWS Credential Daemon から得るか
+	// 値(daemon の中の名前)は AWS CLI が書くもので awsp は使わないため有無だけを持つ
+	CredentialDaemon bool `json:"-"`
 }
 
 // IsSSO は SSO 関連設定があるかを返す
@@ -53,6 +59,10 @@ type SSOSession struct {
 	// RegistrationScopes は sso_registration_scopes をカンマ区切りで分解したもの
 	// 未設定時は defaultSSORegistrationScope を 1 件持つ
 	RegistrationScopes []string
+	// Daemon は SSO のトークンを AWS Credential Daemon が持つか
+	// [sso-session] の credential_storage = daemon か このセッションを使う profile の credential_daemon で決まる
+	// true のとき トークンは ~/.aws/sso/cache に無く awsp はキャッシュを読まず ログインもしない
+	Daemon bool
 }
 
 // CacheKey は ~/.aws/sso/cache のトークンファイル名算出に使うキーを返す
@@ -91,14 +101,17 @@ func ResolveSession(profile Profile, sessions []SSOSession) (SSOSession, bool) {
 		return SSOSession{
 			Name:               profile.SSOSession,
 			RegistrationScopes: []string{defaultSSORegistrationScope},
+			Daemon:             profile.CredentialDaemon,
 		}, true
 	}
 
 	if profile.SSOStartURL != "" {
+		// legacy 形式は預け先を profile ごとに持つ(AWS CLI は同じ start URL の profile すべてに書く)
 		return SSOSession{
 			StartURL:           profile.SSOStartURL,
 			Region:             profile.SSORegion,
 			RegistrationScopes: []string{defaultSSORegistrationScope},
+			Daemon:             profile.CredentialDaemon,
 		}, true
 	}
 
@@ -121,44 +134,24 @@ func (s *ProfileStore) ConfigPath() string {
 	return s.configPath
 }
 
-// Profiles は config から利用可能なプロファイル名一覧を返す
-func (s *ProfileStore) Profiles(ctx context.Context) ([]string, error) {
-	items, err := s.ProfileDetails(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	profiles := make([]string, 0, len(items))
-	for _, item := range items {
-		profiles = append(profiles, item.Name)
-	}
-	sort.Strings(profiles)
-
-	return profiles, nil
+// Config は config を 1 回読んで得た profile と sso-session
+// どちらも名前の昇順に並ぶ
+type Config struct {
+	Profiles []Profile
+	Sessions []SSOSession
 }
 
-// ProfileDetails は config から profile の詳細情報を返す
-func (s *ProfileStore) ProfileDetails(ctx context.Context) ([]Profile, error) {
-	profiles, _, err := s.parse(ctx)
-	return profiles, err
-}
-
-// SSOSessions は config から [sso-session] セクション一覧を返す
-func (s *ProfileStore) SSOSessions(ctx context.Context) ([]SSOSession, error) {
-	_, sessions, err := s.parse(ctx)
-	return sessions, err
-}
-
-func (s *ProfileStore) parse(ctx context.Context) ([]Profile, []SSOSession, error) {
+// Load は config を 1 回だけ読み profile と sso-session をまとめて返す
+func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 	select {
 	case <-ctx.Done():
-		return nil, nil, ctx.Err()
+		return Config{}, ctx.Err()
 	default:
 	}
 
 	file, err := os.Open(s.configPath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("AWS config を開けません: %s: %w", s.configPath, err)
+		return Config{}, fmt.Errorf("AWS config を開けません: %s: %w", s.configPath, err)
 	}
 	defer func() {
 		_ = file.Close()
@@ -205,11 +198,15 @@ func (s *ProfileStore) parse(ctx context.Context) ([]Profile, []SSOSession, erro
 	}
 
 	if err := scanner.Err(); err != nil {
-		return nil, nil, fmt.Errorf("AWS config の読み取りに失敗: %s: %w", s.configPath, err)
+		return Config{}, fmt.Errorf("AWS config の読み取りに失敗: %s: %w", s.configPath, err)
 	}
 
 	profiles := make([]Profile, 0, len(profileSet))
 	for _, profile := range profileSet {
+		// 保存先を file に戻しても次のサインインまで credential_daemon が残る。
+		if session := sessionSet[profile.SSOSession]; session != nil && profile.CredentialDaemon {
+			session.Daemon = true
+		}
 		profiles = append(profiles, *profile)
 	}
 	sort.Slice(profiles, func(i int, j int) bool {
@@ -227,7 +224,7 @@ func (s *ProfileStore) parse(ctx context.Context) ([]Profile, []SSOSession, erro
 		return sessions[i].Name < sessions[j].Name
 	})
 
-	return profiles, sessions, nil
+	return Config{Profiles: profiles, Sessions: sessions}, nil
 }
 
 func parseProfileSection(line string) (string, bool) {
@@ -309,6 +306,8 @@ func applyProfileField(profile *Profile, key string, value string) {
 		profile.RoleARN = value
 	case "source_profile":
 		profile.SourceProfile = value
+	case "credential_daemon":
+		profile.CredentialDaemon = value != ""
 	}
 }
 
@@ -318,6 +317,8 @@ func applySessionField(session *SSOSession, key string, value string) {
 		session.StartURL = value
 	case "sso_region":
 		session.Region = value
+	case "credential_storage":
+		session.Daemon = strings.EqualFold(value, credentialStorageDaemon)
 	case "sso_registration_scopes":
 		session.RegistrationScopes = splitScopes(value)
 	}

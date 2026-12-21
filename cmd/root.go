@@ -343,26 +343,25 @@ func resolveCurrentProfile() (string, string, error) {
 	return "", "", errors.New("AWS_PROFILE が未設定です: `awsp <profile>` で選択してから実行してください")
 }
 
-func ensureKnownProfile(ctx context.Context, profile string, source string) error {
-	profileStore := newProfileStore()
-
-	profiles, err := profileStore.Profiles(ctx)
+// ensureKnownProfile は profile が config にあるかを確かめ 読んだ config を返す
+func ensureKnownProfile(ctx context.Context, profile string, source string) (awsconfig.Config, error) {
+	cfg, err := newProfileStore().Load(ctx)
 	if err != nil {
-		return err
+		return awsconfig.Config{}, err
 	}
 
-	if slices.Contains(profiles, profile) {
-		return nil
+	if slices.ContainsFunc(cfg.Profiles, func(p awsconfig.Profile) bool { return p.Name == profile }) {
+		return cfg, nil
 	}
 
 	if source == "env" {
-		return fmt.Errorf(
+		return awsconfig.Config{}, fmt.Errorf(
 			"AWS_PROFILE=%q が ~/.aws/config に見つかりません: `unset AWS_PROFILE` して `awsp <profile>` を実行してください",
 			profile,
 		)
 	}
 
-	return fmt.Errorf(
+	return awsconfig.Config{}, fmt.Errorf(
 		"指定プロファイル %q が ~/.aws/config に見つかりません: `awsp list` で確認してください",
 		profile,
 	)

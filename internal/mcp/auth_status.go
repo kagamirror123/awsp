@@ -23,16 +23,12 @@ func (h *handlers) authStatus(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		grace = defaultGrace
 	}
 
-	profiles, err := h.deps.Profiles.ProfileDetails(ctx)
-	if err != nil {
-		return nil, awsp.StatusReport{}, err
-	}
-	sessions, err := h.deps.Profiles.SSOSessions(ctx)
+	cfg, err := h.deps.Profiles.Load(ctx)
 	if err != nil {
 		return nil, awsp.StatusReport{}, err
 	}
 
-	report, err := awsp.BuildStatusReport(profiles, sessions, awsp.StatusOptions{
+	report, err := awsp.BuildStatusReport(cfg.Profiles, cfg.Sessions, awsp.StatusOptions{
 		ConfigFile: h.deps.Profiles.ConfigPath(),
 		CacheDir:   h.deps.SSOCacheDir,
 		Grace:      grace,

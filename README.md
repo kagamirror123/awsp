@@ -105,6 +105,37 @@ total=3  current=dev
 
 `awsp de<Tab>` で profile 名が補完されます。Homebrew で入れた場合は補完スクリプトも一緒に入ります。手で置くなら `awsp completion zsh|bash|fish`。
 
+### AWS Credential Daemon を使う
+
+切り替え時に本人確認も行うには、[AWS の手順](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-credsd-credential-process.html)で `credsd` を起動し、認証情報を登録します。
+次の例では登録名が `work` です。`creds` の絶対パスとリージョンは環境に合わせてください。
+
+```ini
+[profile work-sdk]
+region = ap-northeast-1
+credential_process = /Users/alice/.local/bin/creds get --credential work --format credential-process
+```
+
+この profile には `sso_session` を併記しません。`awsp whoami work-sdk` で接続先を確認できます。
+
+#### AWS CLI が管理する SSO
+
+[AWS Credential Daemon](https://docs.aws.amazon.com/cli/latest/userguide/cli-authentication-credsd.html)(プレビュー)に預けた sso-session は、トークンが `~/.aws/sso/cache` に無いので、awsp は状態の判定もログインもしません。
+預けたかどうかは、`[sso-session]` の `credential_storage = daemon` か、そのセッションを使う profile の `credential_daemon` で決めます。
+
+| 操作 | 預けた sso-session の profile での動き |
+|---|---|
+| `awsp <profile>` | 確認とログインをせずに切り替え、AWS CLI のコマンドを案内する |
+| `awsp list` / TUI | 状態を `daemon`(TUI は 🔐)と表示する |
+| `awsp status` / `preflight` / `auth_status` | 判定の対象から外す |
+| `awsp login` / MCP の `login` | ファイルに保存しないよう断り、`aws sso login --profile <profile>` を案内する |
+| `awsp scoped` | 発行を中止する。元の profile には上記の `work-sdk` のような設定を使う |
+| `awsp current` / `whoami` | `aws sts get-caller-identity --profile <profile>` を案内する |
+
+AWS SDK for Go は `credential_daemon` を読めず、`credential_process` より `sso_session` を先に使います。
+そのため awsp から確かめると、残った古いトークンで答えるか、失効と誤って判断します。
+`credential_process` だけの profile は SDK がそのまま読むので、これまでどおり動きます。
+
 ## 🤖 AI エージェントから使う
 
 ```bash

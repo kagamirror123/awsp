@@ -206,6 +206,52 @@ func TestRunLoginRetry(t *testing.T) {
 	}
 }
 
+// TestRunCredentialDaemonSkipsSDKAndLogin は daemon が持つセッションの profile への切り替えを固定する(D42)
+// SDK は古い ~/.aws/sso/cache を読むので呼ばず 自動ログインもせず 切り替えだけ行って AWS CLI を案内する
+func TestRunCredentialDaemonSkipsSDKAndLogin(t *testing.T) {
+	t.Parallel()
+
+	stdout := &bytes.Buffer{}
+	stderr := &bytes.Buffer{}
+	aws := &stubAWSClient{callerErrOnce: errors.New("token has expired")}
+	loginCalled := false
+
+	runner := NewRunner(RunnerOptions{
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Profiles: stubProfileStore{
+			profiles: []Profile{{Name: "dev", SSOSession: "corp"}},
+			sessions: []awsconfig.SSOSession{{Name: "corp", Daemon: true}},
+		},
+		Selector: stubSelector{selected: "dev"},
+		AWS:      aws,
+		Login: func(context.Context, awsconfig.SSOSession, string) (LoginResult, error) {
+			loginCalled = true
+			return LoginResult{}, nil
+		},
+		Stdout: stdout,
+		Stderr: stderr,
+	})
+
+	if err := runner.Run(t.Context(), "dev", RunOptions{LoginOnly: true}); !errors.Is(err, ErrCredentialDaemon) || stdout.Len() != 0 {
+		t.Fatalf("確認していない login-only が成功扱いになった: %v %s", err, stdout.String())
+	}
+	if err := runner.Run(context.Background(), "dev", RunOptions{Shell: ShellSyntaxPOSIX}); err != nil {
+		t.Fatalf("Run が失敗: %v", err)
+	}
+	if len(aws.calledProfiles) != 0 {
+		t.Fatalf("daemon の profile で SDK を呼んだ: %v", aws.calledProfiles)
+	}
+	if loginCalled {
+		t.Fatal("daemon の profile で login が呼ばれた")
+	}
+	if !strings.Contains(stdout.String(), `export AWS_PROFILE="dev"`) {
+		t.Fatalf("切り替えのコマンドが出ていない: %s", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "aws sso login --profile dev") {
+		t.Fatalf("AWS CLI の案内が出ていない: %s", stderr.String())
+	}
+}
+
 func TestRunNoLogin(t *testing.T) {
 	t.Parallel()
 
@@ -296,14 +342,15 @@ func TestRunOptionsValidate(t *testing.T) {
 
 type stubProfileStore struct {
 	profiles []Profile
+	sessions []awsconfig.SSOSession
 }
 
-func (s stubProfileStore) Profiles(_ context.Context) ([]Profile, error) {
-	return s.profiles, nil
-}
-
-func (s stubProfileStore) Sessions(_ context.Context) ([]awsconfig.SSOSession, error) {
-	return nil, nil
+func (s stubProfileStore) Load(_ context.Context) (ProfileList, awsconfig.Config, error) {
+	cfg := awsconfig.Config{Sessions: s.sessions}
+	for _, p := range s.profiles {
+		cfg.Profiles = append(cfg.Profiles, awsconfig.Profile{Name: p.Name, SSOSession: p.SSOSession, SourceProfile: p.SourceProfile})
+	}
+	return ProfileList{Profiles: s.profiles}, cfg, nil
 }
 
 type stubSelector struct {

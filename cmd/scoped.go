@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
+	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/spf13/cobra"
 )
@@ -92,9 +93,21 @@ func newScopedCmd() *cobra.Command {
 			if sourceConfig == "" {
 				sourceConfig = strings.TrimSpace(os.Getenv(scopedConfigFileEnv))
 			}
+			sourceConfig = expandHome(sourceConfig)
+			store := newProfileStore()
+			if sourceConfig != "" {
+				store = awsconfig.NewProfileStore(sourceConfig)
+			}
+			cfg, err := store.Load(cmd.Context())
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := awsp.DaemonIdentityError(cfg, profile); err != nil {
+				return fmt.Errorf("scoped の元には credential_process 専用の profile を指定してください: %w", err)
+			}
 			creds, err := awscli.NewClient().ScopedCredentials(cmd.Context(), awscli.ScopedRequest{
 				Profile:     profile,
-				ConfigFile:  expandHome(sourceConfig),
+				ConfigFile:  sourceConfig,
 				Policies:    documents,
 				Duration:    duration,
 				Description: reason,

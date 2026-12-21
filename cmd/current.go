@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
+	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/kagamirror123/awsp/internal/ui"
 	"github.com/spf13/cobra"
@@ -28,8 +29,13 @@ func newCurrentCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := ensureKnownProfile(cmd.Context(), profile, source); err != nil {
+			cfg, err := ensureKnownProfile(cmd.Context(), profile, source)
+			if err != nil {
 				return err
+			}
+			// daemon が持つセッションの profile は SDK で確かめず 自動ログインもしない(D42)
+			if err := awsp.DaemonIdentityError(cfg, profile); err != nil {
+				return fmt.Errorf("現在の identity を取得できません: %w", err)
 			}
 
 			output := ui.NewWriter(cmd.ErrOrStderr())
@@ -37,7 +43,7 @@ func newCurrentCmd() *cobra.Command {
 			deps := currentIdentityDeps{
 				CallerIdentity: client.CallerIdentity,
 				Login: func(ctx context.Context, profile string, output io.Writer) (awscli.Identity, error) {
-					return loginForProfile(ctx, profile, client, output)
+					return loginForProfile(ctx, cfg, profile, client, output)
 				},
 			}
 
@@ -103,19 +109,8 @@ func fetchCurrentIdentity(
 }
 
 // loginForProfile は profile の属する sso-session を config から解決して awsp.Login を実行する
-func loginForProfile(ctx context.Context, profile string, client awsp.AWSIdentityClient, output io.Writer) (awscli.Identity, error) {
-	profileStore := newProfileStore()
-
-	profiles, err := profileStore.ProfileDetails(ctx)
-	if err != nil {
-		return awscli.Identity{}, err
-	}
-	sessions, err := profileStore.SSOSessions(ctx)
-	if err != nil {
-		return awscli.Identity{}, err
-	}
-
-	session, _, err := awsp.ResolveLoginSession(awsp.LoginTarget{Profile: profile}, profiles, sessions)
+func loginForProfile(ctx context.Context, cfg awsconfig.Config, profile string, client awsp.AWSIdentityClient, output io.Writer) (awscli.Identity, error) {
+	session, _, err := awsp.ResolveLoginSession(awsp.LoginTarget{Profile: profile}, cfg.Profiles, cfg.Sessions)
 	if err != nil {
 		return awscli.Identity{}, err
 	}

@@ -85,6 +85,10 @@ func BuildStatusReport(profiles []awsconfig.Profile, sessions []awsconfig.SSOSes
 
 	statuses := make([]SessionStatus, 0, len(groups))
 	for _, group := range groups {
+		// daemon が持つセッションはローカルのキャッシュで判定できないので載せない(D42)
+		if group.session.Daemon {
+			continue
+		}
 		statuses = append(statuses, buildSessionStatus(cacheDir, group, now, opts.Grace))
 	}
 
@@ -111,7 +115,7 @@ func PreflightLine(report StatusReport) (string, int) {
 	}
 
 	if len(report.Sessions) == 0 {
-		return "awsp preflight: AWS SSO 設定なし", exitCode
+		return "awsp preflight: ローカルで判定する AWS SSO セッションなし", exitCode
 	}
 
 	group := sessionsWithState(report.Sessions, report.Overall)
