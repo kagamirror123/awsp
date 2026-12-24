@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/config"
 )
 
 func TestProfiles(t *testing.T) {
@@ -96,31 +99,91 @@ source_profile = base
 	}
 }
 
-func TestParseProfileSection(t *testing.T) {
+// 書き方の癖がある config でも SDK が実際に使う設定と同じ値を読む
+// ずれると 一覧やコンソールの行き先が SDK の使うアカウントと食い違う
+func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name   string
-		line   string
-		want   string
-		wantOK bool
-	}{
-		{name: "profile section", line: "[profile sandbox]", want: "sandbox", wantOK: true},
-		{name: "default section", line: "[default]", want: "", wantOK: false},
-		{name: "sso section", line: "[sso-session shared]", want: "", wantOK: false},
-		{name: "comment", line: "# comment", want: "", wantOK: false},
-		{name: "invalid", line: "region = ap-northeast-1", want: "", wantOK: false},
+	content := strings.Join([]string{
+		"# 全体のコメント",
+		"[default]",
+		"region = us-east-1",
+		"",
+		"[sso-session corp] ; 会社の SSO",
+		"sso_start_url = https://corp.awsapps.com/start/#/",
+		"sso_region = us-west-2 # Identity Center のリージョン",
+		"",
+		"[profile dev]",
+		"sso_session = corp ; 会社の SSO",
+		"sso_account_id = 111111111111",
+		"sso_role_name = DevRole",
+		"s3 =",
+		"  region = ap-south-1",
+		"  max_concurrent_requests = 20",
+		"region = us-west-2",
+		"",
+		"[profile prod] # 本番",
+		"sso_session: corp",
+		"SSO_ACCOUNT_ID=222222222222",
+		`sso_role_name = "ProdRole"`,
+		"\t; 字下げしたコメント",
+		"  region = ap-northeast-1",
+		"",
+		"  [ profile\tquoted ]  ",
+		`sso_session = corp`,
+		`sso_account_id = '333333333333'`,
+		`sso_role_name = "Half`,
+		"region = eu-west-1\t# タブの後ろのコメント",
+		"",
+		"[profile legacy]",
+		"sso_start_url = https://legacy.awsapps.com/start",
+		"sso_region = us-east-1",
+		"sso_account_id = 444444444444",
+		"sso_role_name = Legacy#Role",
+		"",
+		"[services local]",
+		"region = should-be-ignored",
+		"",
+		"[profile dev]",
+		"sso_role_name = Overridden",
+	}, "\n")
+	configPath := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("config 作成に失敗: %v", err)
 	}
 
-	for _, tc := range tests {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, ok := parseProfileSection(tc.line)
-			if got != tc.want || ok != tc.wantOK {
-				t.Fatalf("parseProfileSection が想定外\nwant=(%q,%v)\ngot=(%q,%v)", tc.want, tc.wantOK, got, ok)
-			}
+	cfg, err := NewProfileStore(configPath).Load(context.Background())
+	if err != nil {
+		t.Fatalf("Load が失敗: %v", err)
+	}
+	names := make([]string, 0, len(cfg.Profiles))
+	for _, got := range cfg.Profiles {
+		names = append(names, got.Name)
+
+		sdk, err := config.LoadSharedConfigProfile(context.Background(), got.Name, func(o *config.LoadSharedConfigOptions) {
+			o.ConfigFiles = []string{configPath}
+			o.CredentialsFiles = []string{}
 		})
+		if err != nil {
+			t.Fatalf("SDK が profile %s を読めない: %v", got.Name, err)
+		}
+		want := Profile{
+			Name: got.Name, Region: sdk.Region,
+			SSOSession: sdk.SSOSessionName, SSOStartURL: sdk.SSOStartURL, SSORegion: sdk.SSORegion,
+			SSOAccountID: sdk.SSOAccountID, SSORoleName: sdk.SSORoleName,
+		}
+		if got != want {
+			t.Errorf("profile %s が SDK と食い違う\nSDK=%+v\ngot=%+v", got.Name, want, got)
+		}
+		if sdk.SSOSession != nil {
+			session, _ := ResolveSession(got, cfg.Sessions)
+			if session.StartURL != sdk.SSOSession.SSOStartURL || session.Region != sdk.SSOSession.SSORegion {
+				t.Errorf("sso-session が SDK と食い違う\nSDK=%+v\ngot=%+v", *sdk.SSOSession, session)
+			}
+		}
+	}
+	if want := []string{"dev", "legacy", "prod", "quoted"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("profile の一覧が想定外: want=%v got=%v", want, names)
 	}
 }
 

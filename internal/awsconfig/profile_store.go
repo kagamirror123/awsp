@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	defaultSection   = "default"
-	profilePrefix    = "profile "
-	ssoSessionPrefix = "sso-session "
+	profileSection    = "profile"
+	ssoSessionSection = "sso-session"
 
 	// defaultSSORegistrationScope は sso_registration_scopes 未設定時の既定値
 	defaultSSORegistrationScope = "sso:account:access"
@@ -162,21 +161,27 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 
 	var currentProfile *Profile
 	var currentSession *SSOSession
+	// nested は直前のキーの値が空で 続く字下げの行がそのサブ設定(s3 = の下など)になる状態
+	nested := false
 
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+		line := scanner.Text()
+		if isBlankOrComment(line) {
+			continue
+		}
 
-		sectionType, sectionName, isSection := parseSectionHeader(line)
-		if isSection {
-			currentProfile, currentSession = nil, nil
-			switch sectionType {
-			case "profile":
+		if sectionType, sectionName, ok := parseSectionHeader(line); ok {
+			currentProfile, currentSession, nested = nil, nil, false
+			switch {
+			case sectionName == "":
+				// [default] など名前の無いセクションは対象にしない
+			case sectionType == profileSection:
 				if _, exists := profileSet[sectionName]; !exists {
 					profileSet[sectionName] = &Profile{Name: sectionName}
 				}
 				currentProfile = profileSet[sectionName]
-			case "sso-session":
+			case sectionType == ssoSessionSection:
 				if _, exists := sessionSet[sectionName]; !exists {
 					sessionSet[sectionName] = &SSOSession{Name: sectionName}
 				}
@@ -186,9 +191,10 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 		}
 
 		key, value, ok := parseKeyValue(line)
-		if !ok {
+		if !ok || nested && isIndented(line) {
 			continue
 		}
+		nested = value == ""
 		if currentProfile != nil {
 			applyProfileField(currentProfile, key, value)
 		}
@@ -227,63 +233,55 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 	return Config{Profiles: profiles, Sessions: sessions}, nil
 }
 
-func parseProfileSection(line string) (string, bool) {
-	sectionType, sectionName, ok := parseSectionHeader(line)
-	if !ok || sectionType != "profile" {
-		return "", false
-	}
-	return sectionName, true
+// ここから下の行の読み方は AWS SDK for Go(config/internal/ini)に合わせる
+// 表示・ログイン先と SDK が実際に使う認証情報がずれると 別のアカウントを開いてしまうため
+
+func isBlankOrComment(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return trimmed == "" || trimmed[0] == '#' || trimmed[0] == ';'
 }
 
-func parseSectionHeader(line string) (string, string, bool) {
-	if line == "" {
-		return "", "", false
-	}
-	if strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
-		return "", "", false
-	}
-	if !strings.HasPrefix(line, "[") || !strings.HasSuffix(line, "]") {
-		return "", "", false
-	}
-
-	section := strings.TrimSpace(line[1 : len(line)-1])
-	if section == defaultSection {
-		return "other", "", true
-	}
-	if strings.HasPrefix(section, profilePrefix) {
-		name := strings.TrimSpace(strings.TrimPrefix(section, profilePrefix))
-		if name == "" {
-			return "", "", false
-		}
-		return "profile", name, true
-	}
-	if strings.HasPrefix(section, ssoSessionPrefix) {
-		name := strings.TrimSpace(strings.TrimPrefix(section, ssoSessionPrefix))
-		if name == "" {
-			return "", "", false
-		}
-		return "sso-session", name, true
-	}
-
-	return "other", "", true
+func isIndented(line string) bool {
+	return line[0] == ' ' || line[0] == '\t'
 }
 
-func parseKeyValue(line string) (string, string, bool) {
-	if strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
-		return "", "", false
-	}
-	parts := strings.SplitN(line, "=", 2)
-	if len(parts) != 2 {
+// parseSectionHeader は "[種類 名前]" を分ける 行末のコメントは落とす
+// [default] のように 1 語だけなら名前を空にして返す
+func parseSectionHeader(line string) (sectionType string, name string, ok bool) {
+	header, _, _ := strings.Cut(line, "#")
+	header, _, _ = strings.Cut(header, ";")
+	header = strings.TrimSpace(header)
+	if len(header) < 2 || header[0] != '[' || header[len(header)-1] != ']' {
 		return "", "", false
 	}
 
-	key := strings.ToLower(strings.TrimSpace(parts[0]))
-	value := strings.TrimSpace(parts[1])
-	value = strings.Trim(value, "\"'")
-	if key == "" {
+	section := strings.TrimSpace(header[1 : len(header)-1])
+	if i := strings.IndexAny(section, " \t"); i >= 0 {
+		return section[:i], strings.TrimSpace(section[i:]), true
+	}
+	return section, "", true
+}
+
+// parseKeyValue は "キー = 値" を分ける 区切りは = と : の先に出るほう
+// # と ; は空白の後ろにあるときだけコメントとして落とす(アクセスポータルの URL は # を含む)
+func parseKeyValue(line string) (key string, value string, ok bool) {
+	for _, mark := range []string{" #", " ;", "\t#", "\t;"} {
+		line, _, _ = strings.Cut(line, mark)
+	}
+	i := strings.IndexAny(line, "=:")
+	if i < 0 {
 		return "", "", false
 	}
-	return key, value, true
+	key = strings.ToLower(strings.TrimSpace(line[:i]))
+	return key, unquote(strings.TrimSpace(line[i+1:])), key != ""
+}
+
+// unquote は値の両端が同じ引用符のときだけ外す
+func unquote(value string) string {
+	if n := len(value); n >= 2 && value[0] == value[n-1] && (value[0] == '"' || value[0] == '\'') {
+		return value[1 : n-1]
+	}
+	return value
 }
 
 func applyProfileField(profile *Profile, key string, value string) {
