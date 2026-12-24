@@ -27,8 +27,8 @@ type Selector interface {
 	Select(ctx context.Context, profiles []ProfileInfo) (string, error)
 }
 
-// LoginFunc は認証エラー時に SSO ログインを実行する関数
-// 本番では ssologin を使った Login 実装を注入し テストではフェイクに差し替える
+// LoginFunc は SSO のセッションを確立し profile の identity を添えて返す関数
+// 本番では Login を使い テストではフェイクに差し替える
 type LoginFunc func(ctx context.Context, session awsconfig.SSOSession, profile string) (LoginResult, error)
 
 // RunnerOptions は Runner 初期化時の依存をまとめる
@@ -183,52 +183,23 @@ func (r *Runner) ensureLoggedIn(
 		writer = r.stderr
 	}
 
-	if session, source := daemonSession(cfg, profile); source != "" {
-		if options.LoginOnly {
-			return daemonLoginError(session, source)
-		}
-		// daemon が持つセッションは SDK で確かめられず ファイルへのログインもしない(D42)
+	if source := resolveCredentialSource(cfg, profile); source.inDaemon() && !options.LoginOnly {
+		// daemon が持つ認証情報は SDK で確かめられず ファイルへのログインもしない(D42)
 		// 切り替えは続け 確認とログインは AWS CLI に任せる
+		guide := fmt.Sprintf("確認は 'aws sts get-caller-identity --profile %s'", profile)
+		if command := source.awsCLILoginCommand(); command != "" {
+			guide += fmt.Sprintf("、失効したら '%s'", command)
+		}
 		_, _ = fmt.Fprintln(writer)
-		_, _ = fmt.Fprintln(writer, ui.InfoLine("SSO のトークンは AWS Credential Daemon が持っているため awsp は確認もログインもしません"))
-		_, _ = fmt.Fprintln(writer, ui.InfoLine(fmt.Sprintf(
-			"確認は 'aws sts get-caller-identity --profile %s'、失効したら '%s'", profile, awsCLILoginCommand(session, source),
-		)))
+		_, _ = fmt.Fprintln(writer, ui.InfoLine("認証情報は AWS Credential Daemon が持っているため awsp は確認もログインもしません"))
+		_, _ = fmt.Fprintln(writer, ui.InfoLine(guide))
 		return nil
 	}
 
-	// まず SDK で identity を取得して既存セッションの有効性を確認する
-	// 失敗時はセッション期限切れを想定して SSO ログイン(internal/ssologin)へフォールバックする
-	identity, err := r.aws.CallerIdentity(ctx, profile)
+	identity, err := EnsureIdentity(ctx, cfg, r.aws, r.login, profile)
 	if err != nil {
-		if !awscli.IsAuthRelatedError(err) {
-			return fmt.Errorf("caller identity の取得に失敗: %w", err)
-		}
-
-		session, _, sessionErr := ResolveLoginSession(LoginTarget{Profile: profile}, cfg)
-		if sessionErr != nil {
-			return fmt.Errorf("%w: 認証情報を見直してください", sessionErr)
-		}
-		_, _ = fmt.Fprintln(writer)
-		_, _ = fmt.Fprintln(writer, ui.WarnLine("SSO ログインが必要です"))
-		_, _ = fmt.Fprintln(writer, ui.InfoLine("ブラウザ認証を開始します"))
-		_, _ = fmt.Fprintln(writer)
-
-		if r.login == nil {
-			return errors.New("ログイン処理が未設定です")
-		}
-
-		result, loginErr := r.login(ctx, session, profile)
-		if loginErr != nil {
-			return loginErr
-		}
-		if result.Identity == nil {
-			return errors.New("ログイン後も identity を取得できません")
-		}
-
-		identity = *result.Identity
+		return err
 	}
-
 	_, _ = fmt.Fprintln(writer, renderIdentityCard(identity, ui.TerminalWidth(writer)))
 	return nil
 }

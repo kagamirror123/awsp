@@ -141,6 +141,12 @@ func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 		"sso_account_id = 444444444444",
 		"sso_role_name = Legacy#Role",
 		"",
+		"[profile process]",
+		"credential_process = /usr/local/bin/credentials --format json # 社内の道具",
+		"",
+		"[profile signin]",
+		"login_session = arn:aws:iam::555555555555:user/me",
+		"",
 		"[services local]",
 		"region = should-be-ignored",
 		"",
@@ -171,6 +177,7 @@ func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 			Name: got.Name, Region: sdk.Region,
 			SSOSession: sdk.SSOSessionName, SSOStartURL: sdk.SSOStartURL, SSORegion: sdk.SSORegion,
 			SSOAccountID: sdk.SSOAccountID, SSORoleName: sdk.SSORoleName,
+			LoginSession: sdk.LoginSession != "", CredentialProcess: sdk.CredentialProcess != "",
 		}
 		if got != want {
 			t.Errorf("profile %s が SDK と食い違う\nSDK=%+v\ngot=%+v", got.Name, want, got)
@@ -182,7 +189,7 @@ func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"dev", "legacy", "prod", "quoted"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"dev", "legacy", "process", "prod", "quoted", "signin"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("profile の一覧が想定外: want=%v got=%v", want, names)
 	}
 }
@@ -225,6 +232,7 @@ sso_role_name = AdministratorAccess
 			StartURL:           "https://example.awsapps.com/start",
 			Region:             "us-west-2",
 			RegistrationScopes: []string{"sso:account:access", "sso:read"},
+			Profile:            "dev",
 		},
 		{
 			Name:               "no-scope",
@@ -382,6 +390,9 @@ credential_daemon = sso.legacy
 		want := profile.Name != "d"
 		if session.Daemon != want {
 			t.Errorf("profile %s の Daemon=%v want %v", profile.Name, session.Daemon, want)
+		}
+		if session.Profile != profile.Name {
+			t.Errorf("profile %s から解決したセッションの Profile=%s", profile.Name, session.Profile)
 		}
 	}
 }

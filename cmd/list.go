@@ -103,12 +103,12 @@ func renderProfileList(profiles []awsp.ProfileInfo, stdout io.Writer) string {
 // profileStateBadge は profile の sso-session 状態を色付きで返す
 // SSO を使わない(static な)profile は Auth 列の廃止に伴い 🪪 を返す(D22)
 func profileStateBadge(profile awsp.ProfileInfo) string {
-	if !profile.IsSSO() {
-		return "🪪"
-	}
-	// AWS Credential Daemon が持つセッションは awsp が判定しない(D42)
+	// AWS Credential Daemon が持つ認証情報は awsp が判定しない(D42)
 	if profile.InDaemon {
 		return ui.Badge(ui.BadgeUnknown, "daemon")
+	}
+	if !profile.IsSSO() {
+		return "🪪"
 	}
 	return stateBadge(cmp.Or(profile.SessionState, ssocache.StateUnknown))
 }

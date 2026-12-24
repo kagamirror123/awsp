@@ -2,10 +2,12 @@ package awsp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
+	"github.com/kagamirror123/awsp/internal/awsconfig"
 )
 
 // AWSIdentityClient は STS の呼び出し主体確認を提供する
@@ -35,11 +37,47 @@ type CurrentReport struct {
 }
 
 // Whoami は指定 profile の caller identity を返す
-// 自動ログインは行わない 認証エラーの場合は次に打つコマンドを含めて返す
-func Whoami(ctx context.Context, client AWSIdentityClient, profile string) (awscli.Identity, error) {
-	identity, err := client.CallerIdentity(ctx, profile)
-	if err != nil && awscli.IsAuthRelatedError(err) {
-		return awscli.Identity{}, fmt.Errorf("認証が必要です: 'awsp login %s' を実行してください: %w", profile, err)
+// 自動ログインは行わない ログインし直せば直る失敗なら 次に打つコマンドを含めて返す
+func Whoami(ctx context.Context, cfg awsconfig.Config, client AWSIdentityClient, profile string) (awscli.Identity, error) {
+	source := resolveCredentialSource(cfg, profile)
+	if source.inDaemon() {
+		return awscli.Identity{}, fmt.Errorf("%w: 'aws sts get-caller-identity --profile %s' で確認してください", ErrCredentialDaemon, profile)
 	}
-	return identity, err
+
+	identity, err := client.CallerIdentity(ctx, profile)
+	switch {
+	case err == nil:
+		return identity, nil
+	case source.session != nil && awscli.IsAuthRelatedError(err):
+		return awscli.Identity{}, fmt.Errorf("認証が必要です: 'awsp login %s' を実行してください: %w", profile, err)
+	case source.LoginSession:
+		// SDK の aws login のエラーには型が無く 失効かどうかを見分けられない
+		return awscli.Identity{}, fmt.Errorf("%w: 失効していたら '%s' を実行してください", err, source.awsCLILoginCommand())
+	default:
+		return awscli.Identity{}, err
+	}
+}
+
+// EnsureIdentity は profile の caller identity を返す SSO のセッションが切れていれば login でログインする
+func EnsureIdentity(
+	ctx context.Context,
+	cfg awsconfig.Config,
+	client AWSIdentityClient,
+	login LoginFunc,
+	profile string,
+) (awscli.Identity, error) {
+	source := resolveCredentialSource(cfg, profile)
+	if source.session == nil || source.inDaemon() {
+		return Whoami(ctx, cfg, client, profile)
+	}
+
+	// 有効なセッションの確認・更新・ログインは Login が順に行う 先に STS で確かめると更新を 2 度試すことになる
+	result, err := login(ctx, *source.session, profile)
+	if err != nil {
+		return awscli.Identity{}, err
+	}
+	if result.Identity == nil {
+		return awscli.Identity{}, errors.New("ログイン後も identity を取得できません")
+	}
+	return *result.Identity, nil
 }

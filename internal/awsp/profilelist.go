@@ -20,7 +20,7 @@ type ProfileInfo struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	// CredentialExpiresAt は ~/.aws/cli/cache のロール認証情報の有効期限 未使用/未算出なら省略
 	CredentialExpiresAt *time.Time `json:"credentialExpiresAt,omitempty"`
-	// InDaemon は この profile の sso-session のトークンを AWS Credential Daemon が持つか(D42)
+	// InDaemon は この profile の認証情報を AWS Credential Daemon だけが持つか(D42)
 	// 人間向けの表示だけに使い JSON には載せない
 	InDaemon bool `json:"-"`
 }
@@ -72,17 +72,17 @@ func BuildProfileList(cfg awsconfig.Config, opts ProfileListOptions) (ProfileLis
 	for _, profile := range cfg.Profiles {
 		info := ProfileInfo{Profile: profile}
 
-		session, isSSO := awsconfig.ResolveSession(profile, cfg.Sessions)
-		if isSSO && session.Daemon {
-			// daemon が持つセッションはファイルに無い 残った古いキャッシュで状態を出さない(D42)
+		source := ownCredentialSource(cfg, profile)
+		if source.inDaemon() {
+			// daemon が持つ認証情報はファイルに無い 残った古いキャッシュで状態を出さない(D42)
 			info.InDaemon = true
 			infos = append(infos, info)
 			continue
 		}
-		if isSSO {
-			tokenPath := ssocache.TokenPath(ssoCacheDir, session.CacheKey())
+		if source.session != nil {
+			tokenPath := ssocache.TokenPath(ssoCacheDir, source.session.CacheKey())
 			meta, err := ssocache.ReadTokenMeta(tokenPath)
-			eval := evaluateSession(session, meta, now, opts.Grace)
+			eval := evaluateSession(*source.session, meta, now, opts.Grace)
 			info.SessionState = eval.State
 			if err != nil {
 				info.SessionState = ssocache.StateError

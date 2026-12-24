@@ -38,19 +38,6 @@ func TestResolveLoginSession_ByProfile(t *testing.T) {
 	}
 }
 
-func TestResolveLoginSession_ProfileWithoutSSO(t *testing.T) {
-	t.Parallel()
-
-	profiles := []awsconfig.Profile{
-		{Name: "static", RoleARN: "arn:aws:iam::123456789012:role/x", SourceProfile: "base"},
-	}
-
-	_, _, err := ResolveLoginSession(LoginTarget{Profile: "static"}, awsconfig.Config{Profiles: profiles})
-	if err == nil {
-		t.Fatal("SSO を使わない profile なのにエラーにならなかった")
-	}
-}
-
 func TestResolveLoginSession_UnknownProfile(t *testing.T) {
 	t.Parallel()
 

@@ -1,15 +1,11 @@
 package cmd
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"time"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
-	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/kagamirror123/awsp/internal/ui"
 	"github.com/spf13/cobra"
@@ -33,21 +29,10 @@ func newCurrentCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// daemon が持つセッションの profile は SDK で確かめず 自動ログインもしない(D42)
-			if err := awsp.DaemonIdentityError(cfg, profile); err != nil {
-				return fmt.Errorf("現在の identity を取得できません: %w", err)
-			}
 
-			output := ui.NewWriter(cmd.ErrOrStderr())
 			client := awscli.NewClient()
-			deps := currentIdentityDeps{
-				CallerIdentity: client.CallerIdentity,
-				Login: func(ctx context.Context, profile string, output io.Writer) (awscli.Identity, error) {
-					return loginForProfile(ctx, cfg, profile, client, output)
-				},
-			}
-
-			identity, err := fetchCurrentIdentity(cmd.Context(), profile, output, deps)
+			login := newLoginFunc(client, ui.NewWriter(cmd.ErrOrStderr()))
+			identity, err := awsp.EnsureIdentity(cmd.Context(), cfg, client, login, profile)
 			if err != nil {
 				return fmt.Errorf("現在の identity を取得できません: %w", err)
 			}
@@ -72,55 +57,6 @@ func newCurrentCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "出力を JSON 形式にする")
 	return cmd
-}
-
-// currentIdentityDeps は fetchCurrentIdentity が使う外部依存
-// Login は認証エラー時に呼ばれる(実運用では loginForProfile がラップする)
-type currentIdentityDeps struct {
-	CallerIdentity func(ctx context.Context, profile string) (awscli.Identity, error)
-	Login          func(ctx context.Context, profile string, output io.Writer) (awscli.Identity, error)
-}
-
-func fetchCurrentIdentity(
-	ctx context.Context,
-	profile string,
-	output io.Writer,
-	deps currentIdentityDeps,
-) (awscli.Identity, error) {
-	identity, err := deps.CallerIdentity(ctx, profile)
-	if err == nil {
-		return identity, nil
-	}
-	if !awscli.IsAuthRelatedError(err) {
-		return awscli.Identity{}, err
-	}
-
-	_, _ = fmt.Fprintln(output)
-	_, _ = fmt.Fprintln(output, ui.WarnLine("SSO ログインが必要です"))
-	_, _ = fmt.Fprintln(output, ui.InfoLine("ブラウザ認証を開始します"))
-	_, _ = fmt.Fprintln(output)
-
-	return deps.Login(ctx, profile, output)
-}
-
-// loginForProfile は profile の属する sso-session を config から解決して awsp.Login を実行する
-func loginForProfile(ctx context.Context, cfg awsconfig.Config, profile string, client awsp.AWSIdentityClient, output io.Writer) (awscli.Identity, error) {
-	session, _, err := awsp.ResolveLoginSession(awsp.LoginTarget{Profile: profile}, cfg)
-	if err != nil {
-		return awscli.Identity{}, err
-	}
-
-	result, err := awsp.Login(ctx, session, profile, awsp.LoginDeps{AWS: client}, awsp.LoginOptions{
-		Output: output,
-	})
-	if err != nil {
-		return awscli.Identity{}, err
-	}
-	if result.Identity == nil {
-		return awscli.Identity{}, errors.New("ログイン後も identity を取得できません")
-	}
-
-	return *result.Identity, nil
 }
 
 // renderCurrentCard は current / whoami のカードを描画する ARN も載せ 収まらない端末では枠を外す(D33)

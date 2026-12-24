@@ -104,15 +104,14 @@ func ResolveLoginSession(target LoginTarget, cfg awsconfig.Config) (awsconfig.SS
 	}
 
 	if target.Profile != "" {
-		profile, ok := cfg.Profile(target.Profile)
-		if !ok {
+		if _, ok := cfg.Profile(target.Profile); !ok {
 			return awsconfig.SSOSession{}, "", ProfileNotFoundError(target.Profile)
 		}
-		session, ok := awsconfig.ResolveSession(profile, cfg.Sessions)
-		if !ok {
-			return awsconfig.SSOSession{}, "", fmt.Errorf("profile %q は SSO を使っていません", target.Profile)
+		source := resolveCredentialSource(cfg, target.Profile)
+		if source.session == nil {
+			return awsconfig.SSOSession{}, "", source.unsupportedLoginError(target.Profile)
 		}
-		return session, target.Profile, nil
+		return *source.session, target.Profile, nil
 	}
 
 	if target.SSOSessionName != "" {
@@ -156,7 +155,7 @@ func ProfileNotFoundError(name string) error {
 func Login(ctx context.Context, session awsconfig.SSOSession, profile string, deps LoginDeps, opts LoginOptions) (LoginResult, error) {
 	// daemon が持つセッションは キャッシュを読む前に断る 古いトークンを有効と見なさず ファイルにも書かない(D42)
 	if session.Daemon {
-		return LoginResult{}, daemonLoginError(session, profile)
+		return LoginResult{}, daemonLoginError(session)
 	}
 
 	cacheDir := opts.CacheDir
@@ -365,7 +364,7 @@ func WithLoginIdentity(ctx context.Context, client AWSIdentityClient, profile st
 	if profile == "" || client == nil {
 		return result, nil
 	}
-	identity, err := Whoami(ctx, client, profile)
+	identity, err := client.CallerIdentity(ctx, profile)
 	if err != nil {
 		return result, fmt.Errorf("ログイン後の identity 取得に失敗: %w", err)
 	}

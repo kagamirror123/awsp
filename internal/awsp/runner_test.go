@@ -149,15 +149,12 @@ func TestParseShellSyntax(t *testing.T) {
 	}
 }
 
-func TestRunLoginRetry(t *testing.T) {
+func TestRunLogsInToSSOSession(t *testing.T) {
 	t.Parallel()
 
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
-	aws := &stubAWSClient{
-		identity:      awscli.Identity{Account: "1", UserID: "u", ARN: "a"},
-		callerErrOnce: &ssocreds.TokenExpiredError{},
-	}
+	aws := &stubAWSClient{}
 
 	loginCount := 0
 	var loginSession awsconfig.SSOSession

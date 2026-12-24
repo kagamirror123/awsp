@@ -31,7 +31,7 @@ func TestLogin_CredentialDaemonRefusesWithoutTouchingCache(t *testing.T) {
 	}
 
 	aws := &stubAWSClient{identity: awscli.Identity{Account: "1", UserID: "u", ARN: "a"}}
-	session := awsconfig.SSOSession{Name: "corp", Region: "us-east-1", Daemon: true}
+	session := awsconfig.SSOSession{Name: "corp", Region: "us-east-1", Profile: "dev", Daemon: true}
 	_, err = Login(context.Background(), session, "dev", LoginDeps{AWS: aws}, LoginOptions{
 		CacheDir: cacheDir,
 		Now:      func() time.Time { return daemonNow },
@@ -61,7 +61,7 @@ func TestLogin_CredentialDaemonRefusesWithoutTouchingCache(t *testing.T) {
 func TestDaemonLoginErrorNamesSessionWithoutProfile(t *testing.T) {
 	t.Parallel()
 
-	err := daemonLoginError(awsconfig.SSOSession{Name: "corp", Daemon: true}, "")
+	err := daemonLoginError(awsconfig.SSOSession{Name: "corp", Daemon: true})
 	if !strings.Contains(err.Error(), "aws sso login --sso-session corp") {
 		t.Fatalf("sso-session 名での案内になっていない: %v", err)
 	}
@@ -118,41 +118,5 @@ func TestBuildStatusReport_CredentialDaemonExcluded(t *testing.T) {
 	}
 	if !reflect.DeepEqual(names, []string{"file-sso"}) || report.Overall != ssocache.StateOK {
 		t.Fatalf("daemon のセッションが判定に入った: overall=%s sessions=%v", report.Overall, names)
-	}
-}
-
-func TestDaemonIdentityError(t *testing.T) {
-	t.Parallel()
-
-	profiles := []awsconfig.Profile{
-		{Name: "daemon", SSOSession: "corp"},
-		{Name: "role", SourceProfile: "daemon"},
-		{Name: "cycle", SourceProfile: "cycle"},
-		{Name: "files", SSOSession: "other"},
-		{Name: "legacy", SSOStartURL: "https://legacy.awsapps.com/start", CredentialDaemon: true},
-		{Name: "process"},
-	}
-	sessions := []awsconfig.SSOSession{{Name: "corp", Daemon: true}, {Name: "other"}}
-
-	for _, tc := range []struct {
-		profile string
-		daemon  bool
-	}{
-		{profile: "daemon", daemon: true},
-		{profile: "role", daemon: true},
-		{profile: "cycle", daemon: false},
-		{profile: "legacy", daemon: true},
-		{profile: "files", daemon: false},
-		// credential_process だけの profile は SDK がそのまま読める
-		{profile: "process", daemon: false},
-		{profile: "missing", daemon: false},
-	} {
-		err := DaemonIdentityError(awsconfig.Config{Profiles: profiles, Sessions: sessions}, tc.profile)
-		if errors.Is(err, ErrCredentialDaemon) != tc.daemon {
-			t.Errorf("profile %s: err=%v want daemon=%v", tc.profile, err, tc.daemon)
-		}
-		if tc.daemon && !strings.Contains(err.Error(), "aws sts get-caller-identity --profile "+tc.profile) {
-			t.Errorf("profile %s: AWS CLI の案内が無い: %v", tc.profile, err)
-		}
 	}
 }

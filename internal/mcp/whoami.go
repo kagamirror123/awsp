@@ -22,16 +22,12 @@ func (h *handlers) whoami(ctx context.Context, _ *sdkmcp.CallToolRequest, in Who
 		return nil, awsp.IdentityReport{}, errors.New("profile は必須です: list_profiles で名前を確認してください")
 	}
 
-	// daemon が持つセッションの profile は SDK で確かめず AWS CLI を案内する(D42)
 	cfg, err := h.deps.Profiles.Load(ctx)
 	if err != nil {
 		return nil, awsp.IdentityReport{}, err
 	}
-	if err := awsp.DaemonIdentityError(cfg, in.Profile); err != nil {
-		return nil, awsp.IdentityReport{}, err
-	}
 
-	identity, err := awsp.Whoami(ctx, h.deps.AWS, in.Profile)
+	identity, err := awsp.Whoami(ctx, cfg, h.deps.AWS, in.Profile)
 	if err != nil {
 		return nil, awsp.IdentityReport{}, err
 	}

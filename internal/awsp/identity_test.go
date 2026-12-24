@@ -3,62 +3,101 @@ package awsp
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
+	"github.com/kagamirror123/awsp/internal/awsconfig"
 )
 
-type fakeIdentityClient struct {
-	identity awscli.Identity
-	err      error
-}
-
-func (f fakeIdentityClient) CallerIdentity(_ context.Context, profile string) (awscli.Identity, error) {
-	f.identity.Profile = profile
-	return f.identity, f.err
-}
-
-func TestWhoami_Success(t *testing.T) {
+// どの得かたの profile でも 失敗したら次に打つコマンドを案内する ログインで直らない失敗では案内しない
+func TestWhoami(t *testing.T) {
 	t.Parallel()
 
-	client := fakeIdentityClient{identity: awscli.Identity{Account: "123", UserID: "AID", ARN: "arn:aws:iam::123:user/dev"}}
+	expired := &ssocreds.TokenExpiredError{}
+	network := errors.New("dial tcp: i/o timeout")
+	for _, tc := range []struct {
+		name    string
+		profile string
+		err     error
+		// wantGuide は空なら成功か 元のエラーのまま
+		wantGuide string
+		wantCalls int
+	}{
+		{name: "成功", profile: "sso", wantCalls: 1},
+		{name: "SSO の失効", profile: "sso", err: expired, wantGuide: "'awsp login sso'", wantCalls: 1},
+		{name: "認証元の SSO の失効", profile: "role", err: expired, wantGuide: "'awsp login role'", wantCalls: 1},
+		{name: "通信の失敗", profile: "sso", err: network, wantCalls: 1},
+		{name: "SSO を使わない profile の失効", profile: "static", err: expired, wantCalls: 1},
+		{name: "aws login の失敗", profile: "signin", err: network, wantGuide: "'aws login --profile signin'", wantCalls: 1},
+		{name: "daemon", profile: "daemon-role", wantGuide: "'aws sts get-caller-identity --profile daemon-role'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	identity, err := Whoami(context.Background(), client, "dev")
-	if err != nil {
-		t.Fatalf("Whoami が失敗: %v", err)
-	}
-	if identity.Profile != "dev" || identity.Account != "123" {
-		t.Fatalf("identity が想定外: %+v", identity)
+			client := &stubAWSClient{identity: awscli.Identity{Account: "123"}, callerErrOnce: tc.err}
+			identity, err := Whoami(context.Background(), credentialSourceConfig, client, tc.profile)
+			if len(client.calledProfiles) != tc.wantCalls {
+				t.Fatalf("STS の呼び出し=%v want %d 回", client.calledProfiles, tc.wantCalls)
+			}
+			if tc.err == nil && tc.wantGuide == "" {
+				if err != nil || identity.Profile != tc.profile || identity.Account != "123" {
+					t.Fatalf("identity=%+v err=%v", identity, err)
+				}
+				return
+			}
+			if err == nil || tc.err != nil && !errors.Is(err, tc.err) {
+				t.Fatalf("元のエラーが失われた: %v", err)
+			}
+			if tc.wantGuide == "" && strings.Contains(err.Error(), "login") || !strings.Contains(err.Error(), tc.wantGuide) {
+				t.Fatalf("案内が想定外: %v want %q", err, tc.wantGuide)
+			}
+		})
 	}
 }
 
-func TestWhoami_AuthError(t *testing.T) {
+func TestEnsureIdentity(t *testing.T) {
 	t.Parallel()
 
-	client := fakeIdentityClient{err: &ssocreds.TokenExpiredError{}}
+	loginErr := errors.New("ログインの開始に失敗")
+	for _, tc := range []struct {
+		name     string
+		profile  string
+		loginErr error
+		// wantLogin はログインするセッション 空ならログインしない
+		wantLogin string
+		wantSTS   []string
+		wantErr   error
+	}{
+		// 有効かどうかも Login が確かめるので 先に STS を呼ばない
+		{name: "SSO", profile: "sso", wantLogin: "corp"},
+		{name: "認証元が SSO", profile: "role", wantLogin: "corp"},
+		{name: "ログインの失敗", profile: "sso", loginErr: loginErr, wantLogin: "corp", wantErr: loginErr},
+		{name: "SSO を使わない", profile: "static", wantSTS: []string{"static"}},
+		{name: "daemon", profile: "daemon-sso", wantErr: ErrCredentialDaemon},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := Whoami(context.Background(), client, "dev")
-	if err == nil {
-		t.Fatal("認証エラーなのに成功した")
-	}
-	if !strings.Contains(err.Error(), "awsp login dev") {
-		t.Fatalf("次のコマンドが案内されていない: %v", err)
-	}
-}
-
-func TestWhoami_NonAuthError(t *testing.T) {
-	t.Parallel()
-
-	client := fakeIdentityClient{err: errors.New("dial tcp: i/o timeout")}
-
-	_, err := Whoami(context.Background(), client, "dev")
-	if err == nil {
-		t.Fatal("非認証エラーなのに成功した")
-	}
-	if strings.Contains(err.Error(), "awsp login") {
-		t.Fatalf("非認証エラーなのにログイン案内が出た: %v", err)
+			client := &stubAWSClient{identity: awscli.Identity{Account: "123"}}
+			loggedIn := ""
+			login := func(_ context.Context, session awsconfig.SSOSession, profile string) (LoginResult, error) {
+				loggedIn = session.CacheKey()
+				return LoginResult{Identity: &awscli.Identity{Profile: profile, Account: "123"}}, tc.loginErr
+			}
+			identity, err := EnsureIdentity(context.Background(), credentialSourceConfig, client, login, tc.profile)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err=%v want %v", err, tc.wantErr)
+			}
+			if err == nil && (identity.Profile != tc.profile || identity.Account != "123") {
+				t.Fatalf("identity=%+v", identity)
+			}
+			if loggedIn != tc.wantLogin || !slices.Equal(client.calledProfiles, tc.wantSTS) {
+				t.Fatalf("ログイン=%q STS=%v want %q %v", loggedIn, client.calledProfiles, tc.wantLogin, tc.wantSTS)
+			}
+		})
 	}
 }

@@ -104,7 +104,7 @@ func newScopedCmd() *cobra.Command {
 				return err
 			}
 			if err := awsp.DaemonIdentityError(cfg, profile); err != nil {
-				return fmt.Errorf("scoped の元には credential_process 専用の profile を指定してください: %w", err)
+				return fmt.Errorf("%w: scoped の元には credential_process だけの profile を指定してください", err)
 			}
 			creds, err := awscli.NewClient().ScopedCredentials(cmd.Context(), awscli.ScopedRequest{
 				Profile:     profile,

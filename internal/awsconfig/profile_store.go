@@ -37,9 +37,13 @@ type Profile struct {
 	SSORoleName   string `json:"ssoRoleName,omitempty"`
 	RoleARN       string `json:"roleArn,omitempty"`
 	SourceProfile string `json:"sourceProfile,omitempty"`
-	// CredentialDaemon は credential_daemon があり 認証情報を AWS Credential Daemon から得るか
-	// 値(daemon の中の名前)は AWS CLI が書くもので awsp は使わないため有無だけを持つ
-	CredentialDaemon bool `json:"-"`
+	// CredentialDaemon は AWS Credential Daemon に預けた認証情報の名前(credential_daemon)
+	// AWS CLI が書くもので sso. login. keys. で始まる 預けていなければ空
+	CredentialDaemon string `json:"-"`
+	// LoginSession と CredentialProcess は login_session(aws login)と credential_process の有無
+	// 認証情報をどこから得る profile かの判定だけに使うので値は持たない
+	LoginSession      bool `json:"-"`
+	CredentialProcess bool `json:"-"`
 }
 
 // IsSSO は SSO 関連設定があるかを返す
@@ -60,6 +64,8 @@ type SSOSession struct {
 	// RegistrationScopes は sso_registration_scopes をカンマ区切りで分解したもの
 	// 未設定時は defaultSSORegistrationScope を 1 件持つ
 	RegistrationScopes []string
+	// Profile はこのセッションを使う profile の 1 つ どの profile も使っていなければ空
+	Profile string
 	// Daemon は SSO のトークンを AWS Credential Daemon が持つか
 	// [sso-session] の credential_storage = daemon か このセッションを使う profile の credential_daemon で決まる
 	// true のとき トークンは ~/.aws/sso/cache に無く awsp はキャッシュを読まず ログインもしない
@@ -96,6 +102,7 @@ func ResolveSession(profile Profile, sessions []SSOSession) (SSOSession, bool) {
 	if profile.SSOSession != "" {
 		for _, session := range sessions {
 			if session.Name == profile.SSOSession {
+				session.Profile = profile.Name
 				return session, true
 			}
 		}
@@ -104,7 +111,8 @@ func ResolveSession(profile Profile, sessions []SSOSession) (SSOSession, bool) {
 		return SSOSession{
 			Name:               profile.SSOSession,
 			RegistrationScopes: []string{defaultSSORegistrationScope},
-			Daemon:             profile.CredentialDaemon,
+			Profile:            profile.Name,
+			Daemon:             profile.CredentialDaemon != "",
 		}, true
 	}
 
@@ -114,7 +122,8 @@ func ResolveSession(profile Profile, sessions []SSOSession) (SSOSession, bool) {
 			StartURL:           profile.SSOStartURL,
 			Region:             profile.SSORegion,
 			RegistrationScopes: []string{defaultSSORegistrationScope},
-			Daemon:             profile.CredentialDaemon,
+			Profile:            profile.Name,
+			Daemon:             profile.CredentialDaemon != "",
 		}, true
 	}
 
@@ -224,15 +233,21 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 
 	profiles := make([]Profile, 0, len(profileSet))
 	for _, profile := range profileSet {
-		// 保存先を file に戻しても次のサインインまで credential_daemon が残る。
-		if session := sessionSet[profile.SSOSession]; session != nil && profile.CredentialDaemon {
-			session.Daemon = true
-		}
 		profiles = append(profiles, *profile)
 	}
 	sort.Slice(profiles, func(i int, j int) bool {
 		return profiles[i].Name < profiles[j].Name
 	})
+
+	for _, profile := range profiles {
+		session := sessionSet[profile.SSOSession]
+		if session == nil {
+			continue
+		}
+		session.Profile = cmp.Or(session.Profile, profile.Name)
+		// 保存先を file に戻しても次のサインインまで credential_daemon が残る。
+		session.Daemon = session.Daemon || profile.CredentialDaemon != ""
+	}
 
 	sessions := make([]SSOSession, 0, len(sessionSet))
 	for _, session := range sessionSet {
@@ -320,7 +335,11 @@ func applyProfileField(profile *Profile, key string, value string) {
 	case "source_profile":
 		profile.SourceProfile = value
 	case "credential_daemon":
-		profile.CredentialDaemon = value != ""
+		profile.CredentialDaemon = value
+	case "login_session":
+		profile.LoginSession = value != ""
+	case "credential_process":
+		profile.CredentialProcess = value != ""
 	}
 }
 
