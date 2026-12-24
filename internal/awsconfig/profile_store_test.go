@@ -149,6 +149,18 @@ func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 		"[profile signin]",
 		"login_session = arn:aws:iam::555555555555:user/me",
 		"",
+		"[profile \u00a0nbsp]",
+		"\u00a0# SDK はコメントと見なさない:",
+		"  region = ap-south-1",
+		"",
+		"[profile indented]",
+		"  =",
+		"  s3 = # 後で決める",
+		"  sso_session = corp",
+		"  sso_account_id = 777777777777",
+		`  sso_role_name = "Role # 1"`,
+		"  region = ap-east-1 # 香港",
+		"",
 		"[services local]",
 		"region = should-be-ignored",
 		"",
@@ -169,7 +181,7 @@ func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 		names = append(names, profile.Name)
 		assertSameAsSDK(t, cfg, profile.Name)
 	}
-	if want := []string{"dev", "legacy", "process", "prod", "quoted", "signin"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"dev", "indented", "legacy", "process", "prod", "quoted", "signin", "\u00a0nbsp"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("profile の一覧が想定外: want=%v got=%v", want, names)
 	}
 	assertSameAsSDK(t, cfg, "default")

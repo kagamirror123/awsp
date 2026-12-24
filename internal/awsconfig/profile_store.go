@@ -239,7 +239,7 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 		if !ok || nested && isIndented(line) {
 			continue
 		}
-		nested = value == ""
+		nested = value == "" && key != ""
 		if currentProfile != nil {
 			applyProfileField(currentProfile, key, value)
 		}
@@ -294,10 +294,11 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 
 // ここから下の行の読み方は AWS SDK for Go(config/internal/ini)に合わせる
 // 表示・ログイン先と SDK が実際に使う認証情報がずれると 別のアカウントを開いてしまうため
+// SDK は = の無い字下げの行を前の値の続きとしてつなぐが つないだ値は使えないので そこは写していない
 
 func isBlankOrComment(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	return trimmed == "" || trimmed[0] == '#' || trimmed[0] == ';'
+	line = strings.TrimLeft(line, " \t")
+	return strings.TrimSpace(line) == "" || line[0] == '#' || line[0] == ';'
 }
 
 func isIndented(line string) bool {
@@ -316,23 +317,35 @@ func parseSectionHeader(line string) (sectionType string, name string, ok bool) 
 
 	section := strings.TrimSpace(header[1 : len(header)-1])
 	if i := strings.IndexAny(section, " \t"); i >= 0 {
-		return section[:i], strings.TrimSpace(section[i:]), true
+		return section[:i], strings.TrimLeft(section[i:], " \t"), true
 	}
 	return section, "", true
 }
 
 // parseKeyValue は "キー = 値" を分ける 区切りは = と : の先に出るほう
-// # と ; は空白の後ろにあるときだけコメントとして落とす(アクセスポータルの URL は # を含む)
+// SDK は 字下げした行だけ 値を取り出してからコメントを落とす
 func parseKeyValue(line string) (key string, value string, ok bool) {
-	for _, mark := range []string{" #", " ;", "\t#", "\t;"} {
-		line, _, _ = strings.Cut(line, mark)
+	indented := isIndented(line)
+	if !indented {
+		line = trimComment(line)
 	}
 	i := strings.IndexAny(line, "=:")
 	if i < 0 {
 		return "", "", false
 	}
-	key = strings.ToLower(strings.TrimSpace(line[:i]))
-	return key, unquote(strings.TrimSpace(line[i+1:])), key != ""
+	key, value = strings.ToLower(strings.TrimSpace(line[:i])), unquote(strings.TrimSpace(line[i+1:]))
+	if indented {
+		value = strings.TrimSpace(trimComment(value))
+	}
+	return key, value, true
+}
+
+// trimComment は空白の後ろにある # か ; から後ろを落とす(アクセスポータルの URL は # を含む)
+func trimComment(s string) string {
+	for _, mark := range []string{" #", " ;", "\t#", "\t;"} {
+		s, _, _ = strings.Cut(s, mark)
+	}
+	return s
 }
 
 // unquote は値の両端が同じ引用符のときだけ外す
