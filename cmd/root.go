@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/fang/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	awssdkconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/charmbracelet/fang"
 	"github.com/kagamirror123/awsp/internal/awscli"
 	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
