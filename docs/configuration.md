@@ -56,6 +56,9 @@ For `aws login` and access keys, it can go in the same profile:
 aws configure set credential_process "$(which aws) configure export-credentials --profile dev --format process" --profile dev
 ```
 
+If that profile also has a `login_session` line, remove it, because the SDK uses it before `credential_process`.
+`aws login` in an AWS CLI without daemon support writes that line back.
+
 ## role + source_profile
 
 ```ini

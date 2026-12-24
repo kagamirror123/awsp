@@ -29,6 +29,8 @@ var credentialSourceConfig = awsconfig.Config{
 		{Name: "daemon-legacy", SSOStartURL: "https://legacy.awsapps.com/start", CredentialDaemon: "sso.legacy"},
 		{Name: "daemon-signin", CredentialDaemon: "login.111122223333-role-Dev"},
 		{Name: "daemon-signin-role", RoleARN: "arn:aws:iam::111122223333:role/x", SourceProfile: "daemon-signin"},
+		// daemon を知らない AWS CLI でログインし直すと login_session が戻る SDK はそちらを先に使う
+		{Name: "daemon-signin-process", CredentialDaemon: "login.111122223333-role-Dev", LoginSession: true, CredentialProcess: true},
 		{Name: "daemon-keys", CredentialDaemon: "keys.daemon-keys"},
 		{Name: "daemon-keys-process", CredentialDaemon: "keys.daemon-keys-process", CredentialProcess: true},
 	},
@@ -62,6 +64,7 @@ func TestResolveCredentialSource(t *testing.T) {
 		{profile: "daemon-legacy", source: "daemon-legacy", session: "https://legacy.awsapps.com/start", daemon: true, command: "aws sso login --profile daemon-legacy"},
 		{profile: "daemon-signin", source: "daemon-signin", daemon: true, command: "aws login --profile daemon-signin"},
 		{profile: "daemon-signin-role", source: "daemon-signin", daemon: true, command: "aws login --profile daemon-signin"},
+		{profile: "daemon-signin-process", source: "daemon-signin-process", daemon: true, command: "aws login --profile daemon-signin-process"},
 		{profile: "daemon-keys", source: "daemon-keys", daemon: true},
 		{profile: "daemon-keys-process", source: "daemon-keys-process"},
 	} {

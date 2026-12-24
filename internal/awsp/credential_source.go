@@ -43,12 +43,13 @@ func ownCredentialSource(cfg awsconfig.Config, profile awsconfig.Profile) creden
 }
 
 // inDaemon は認証情報を AWS Credential Daemon だけが持ち AWS SDK for Go では得られないかを返す(D42)
-// SDK は credential_process より SSO を先に使うので credential_process を足して使えるのは SSO 以外だけ
+// SDK は credential_process より SSO と login_session を先に使うので 足して使えるのはどちらも無い profile だけ
+// (AWS CLI は預けるときに login_session を消すが daemon を知らない版でログインし直すと また書かれる)
 func (s credentialSource) inDaemon() bool {
 	if s.session != nil {
 		return s.session.Daemon
 	}
-	return s.CredentialDaemon != "" && !s.CredentialProcess
+	return s.CredentialDaemon != "" && (s.LoginSession || !s.CredentialProcess)
 }
 
 // awsCLILoginCommand は失効したときに AWS CLI でログインし直すコマンドを返す
