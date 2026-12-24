@@ -27,11 +27,11 @@ type ScopedRequest struct {
 }
 
 // ScopedCredentials は sts get-scoped-credentials の結果
-// 値は子プロセスの環境変数に渡すためだけに使い 出力やログに載せない
+// 値は -- の後ろのコマンドの環境変数に渡すためだけに使い 出力やログに載せない
 type ScopedCredentials struct {
 	AccessKeyID     string
 	SecretAccessKey string
-	SessionToken    string //nolint:gosec // 子プロセスの環境変数に渡すための値で 出力しない
+	SessionToken    string //nolint:gosec // コマンドの環境変数に渡すための値で 出力しない
 	Expiration      time.Time
 	ARN             string
 	Region          string
