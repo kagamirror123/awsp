@@ -29,8 +29,7 @@ import (
 // 標準出力・標準エラー・終了コードと 呼んだ API の順番を確かめる
 
 // asCLI は テストのバイナリを awsp として動かす印の環境変数 子や孫のプロセスにも引き継がれる
-// 起動した名前だけで見分けると Linux ではテスト全体を起動し直し続ける
-// (Linux の os.Executable はリンクの先を返すので init の関数が awsp ではなくテストのバイナリの名前で呼ぶ)
+// 起動した名前だけで見分けると リンクの先(テストのバイナリ)の名前で呼ばれたときに テスト全体を起動し直し続ける
 const asCLI = "AWSP_TEST_AS_CLI"
 
 // TestMain は テストのバイナリを awsp とブラウザの代わりにも使う(cliEnv が別名のリンクを作る)
@@ -523,6 +522,17 @@ func TestCLI_ScopedPassesSignalsToCommand(t *testing.T) {
 	}
 	if err := command.Wait(); command.ProcessState.ExitCode() != 7 {
 		t.Errorf("コマンドの終了コードになっていない: %v", err)
+	}
+}
+
+// 関数に埋め込むのは 起動に使ったパス リンクの先は Homebrew の更新で消える
+func TestCLI_InitEmbedsInvokedPath(t *testing.T) {
+	t.Parallel()
+
+	env := newCLIEnv(t)
+	got := env.run(t, nil, "init", "zsh")
+	if want := "'" + filepath.Join(env.bin, "awsp") + "'"; got.code != 0 || !strings.Contains(got.stdout, want) {
+		t.Fatalf("%s を呼んでいない: %+v", want, got)
 	}
 }
 

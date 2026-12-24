@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -45,8 +47,14 @@ func newInitShellCmd(shell string) *cobra.Command {
 }
 
 // executablePath は関数に埋め込む自分自身の絶対パスを返す(PATH の変化に影響されないため)
+// PATH で見つけたパスか 起動に使われた絶対パスを そのまま使う
+// os.Executable は Linux ではリンクの先を返し Homebrew ならバージョンごとの場所になるので
+// 更新で消えると 開いたままのシェルから呼べなくなる
 func executablePath() string {
-	if path, err := os.Executable(); err == nil && path != "" {
+	if path, err := exec.LookPath(os.Args[0]); err == nil && filepath.IsAbs(path) {
+		return path
+	}
+	if path, err := os.Executable(); err == nil {
 		return path
 	}
 	return "awsp"
