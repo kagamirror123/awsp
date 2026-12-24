@@ -175,10 +175,11 @@ func TestLogin_PicksUpLoginByAnotherProcess(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		force   bool
+		timeout time.Duration
 		wantErr bool
 	}{
-		{name: "承認待ちの間に書かれたトークンを使う"},
-		{name: "Force では打ち切らない", force: true, wantErr: true},
+		{name: "承認待ちの間に書かれたトークンを使う", timeout: 10 * time.Second},
+		{name: "Force では打ち切らない", force: true, timeout: 200 * time.Millisecond, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -188,7 +189,7 @@ func TestLogin_PicksUpLoginByAnotherProcess(t *testing.T) {
 			result, err := Login(context.Background(), session, "", LoginDeps{}, LoginOptions{
 				CacheDir: cacheDir,
 				Force:    tc.force,
-				Timeout:  time.Second,
+				Timeout:  tc.timeout,
 				// 認可画面を開いた直後に 別のプロセスがログインを済ませてキャッシュを書いた想定
 				OpenBrowser: func(string) error {
 					writeValidToken(t, cacheDir, session.CacheKey())
@@ -215,7 +216,7 @@ func TestLogin_RefreshesBeforeOpeningBrowser(t *testing.T) {
 		wantErr     string
 	}{
 		{name: "更新できればブラウザを開かない"},
-		{name: "更新を断られたらブラウザを開く", refreshErr: &ssooidctypes.InvalidGrantException{}, wantBrowser: true, wantErr: "タイムアウト"},
+		{name: "更新を断られたらブラウザを開く", refreshErr: &ssooidctypes.InvalidGrantException{}, wantBrowser: true, wantErr: context.Canceled.Error()},
 		{name: "通信の失敗ではブラウザを開かない", refreshErr: errors.New("dial tcp: i/o timeout"), wantErr: "SSO トークンの更新に失敗"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -224,11 +225,13 @@ func TestLogin_RefreshesBeforeOpeningBrowser(t *testing.T) {
 			session := awsconfig.SSOSession{Name: "corp", StartURL: "https://example.invalid/start", Region: "us-west-2"}
 			cacheDir := t.TempDir()
 			writeExpiredToken(t, cacheDir, session.CacheKey())
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 			opened := false
-			result, err := Login(context.Background(), session, "", LoginDeps{}, LoginOptions{
-				CacheDir:      cacheDir,
-				Timeout:       time.Second,
-				OpenBrowser:   func(string) error { opened = true; return nil },
+			result, err := Login(ctx, session, "", LoginDeps{}, LoginOptions{
+				CacheDir: cacheDir,
+				// 開いたことが分かれば 承認は待たずに終える
+				OpenBrowser:   func(string) error { opened = true; cancel(); return nil },
 				NewOIDCClient: func(string) ssologin.OIDCClient { return &refreshOIDC{refreshErr: tc.refreshErr} },
 			})
 			if opened != tc.wantBrowser {
