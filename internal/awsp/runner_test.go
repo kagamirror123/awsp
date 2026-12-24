@@ -114,6 +114,15 @@ func TestRunShellModeFish(t *testing.T) {
 	}
 }
 
+// 実際の fish で確かめるテスト(TestCLI_InitSwitchesParentShell)は fish の無い環境では飛ばすので 値の包み方はここでも確かめる
+func TestShellSyntaxFish_Quote(t *testing.T) {
+	t.Parallel()
+
+	if got, want := ShellSyntaxFish.Quote(`it's $HOME \`), `'it\'s $HOME \\'`; got != want {
+		t.Fatalf("got=%s want=%s", got, want)
+	}
+}
+
 func TestRunShellModeFishUnset(t *testing.T) {
 	t.Parallel()
 
