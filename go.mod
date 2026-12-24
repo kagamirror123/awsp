@@ -16,7 +16,6 @@ require (
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/charmbracelet/x/term v0.2.2
-	github.com/mattn/go-isatty v0.0.24
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
 )

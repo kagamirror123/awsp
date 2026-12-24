@@ -22,7 +22,7 @@ func TestLoginJSONKeepsPromptsOnStderr(t *testing.T) {
 	}
 	t.Setenv("AWS_CONFIG_FILE", path)
 	var stdout, stderr bytes.Buffer
-	command := newLoginCmdWithRunner(&rootOptions{}, func(_ context.Context, _ awsconfig.SSOSession, _ string, _ awsp.LoginDeps, opts awsp.LoginOptions) (awsp.LoginResult, error) {
+	command := newLoginCmdWithRunner(func(_ context.Context, _ awsconfig.SSOSession, _ string, _ awsp.LoginDeps, opts awsp.LoginOptions) (awsp.LoginResult, error) {
 		_, err := fmt.Fprintln(opts.Output, "ブラウザで承認してください: https://example.invalid/")
 		return awsp.LoginResult{SchemaVersion: 1, Status: "ok", Session: "corp", State: ssocache.StateOK}, err
 	})

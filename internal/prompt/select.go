@@ -28,23 +28,9 @@ type Selector struct {
 	output io.Writer
 }
 
-// NewSelector は Selector を作る
-func NewSelector() *Selector {
-	return NewSelectorWithIO(os.Stdin, os.Stdout)
-}
-
-// NewSelectorWithIO は入出力を指定して Selector を作る
-func NewSelectorWithIO(input io.Reader, output io.Writer) *Selector {
-	if input == nil {
-		input = os.Stdin
-	}
-	if output == nil {
-		output = os.Stdout
-	}
-	return &Selector{
-		input:  input,
-		output: output,
-	}
+// NewSelector は入出力を指定して Selector を作る
+func NewSelector(input io.Reader, output io.Writer) *Selector {
+	return &Selector{input: input, output: output}
 }
 
 // Select は候補を表示して 1 つ選択する

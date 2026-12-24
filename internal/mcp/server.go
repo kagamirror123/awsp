@@ -61,7 +61,7 @@ func NewServer(ctx context.Context, deps Deps, impl *sdkmcp.Implementation) *sdk
 			d11Note + " " + noTokenNote,
 		Annotations: &sdkmcp.ToolAnnotations{
 			ReadOnlyHint:  true,
-			OpenWorldHint: boolPtr(false),
+			OpenWorldHint: new(false),
 		},
 	}, h.authStatus)
 
@@ -75,7 +75,7 @@ func NewServer(ctx context.Context, deps Deps, impl *sdkmcp.Implementation) *sdk
 			d11Note + " " + noTokenNote,
 		Annotations: &sdkmcp.ToolAnnotations{
 			ReadOnlyHint:  true,
-			OpenWorldHint: boolPtr(false),
+			OpenWorldHint: new(false),
 		},
 	}, h.listProfiles)
 
@@ -86,7 +86,7 @@ func NewServer(ctx context.Context, deps Deps, impl *sdkmcp.Implementation) *sdk
 			"call login for that profile first. " + d11Note + " " + noTokenNote,
 		Annotations: &sdkmcp.ToolAnnotations{
 			ReadOnlyHint:  true,
-			OpenWorldHint: boolPtr(true),
+			OpenWorldHint: new(true),
 		},
 	}, h.whoami)
 
@@ -108,13 +108,9 @@ func NewServer(ctx context.Context, deps Deps, impl *sdkmcp.Implementation) *sdk
 			"starting a duplicate one. " + d11Note + " " + noTokenNote,
 		Annotations: &sdkmcp.ToolAnnotations{
 			ReadOnlyHint:  false,
-			OpenWorldHint: boolPtr(true),
+			OpenWorldHint: new(true),
 		},
 	}, h.login)
 
 	return server
-}
-
-func boolPtr(v bool) *bool {
-	return &v
 }

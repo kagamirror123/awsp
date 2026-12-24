@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -169,7 +170,7 @@ func scopedEnv(parent []string, creds awscli.ScopedCredentials) []string {
 	hasRegion := false
 	for _, entry := range parent {
 		key, _, _ := strings.Cut(entry, "=")
-		if containsString(scopedCredentialEnv, key) {
+		if slices.Contains(scopedCredentialEnv, key) {
 			continue
 		}
 		if key == "AWS_REGION" || key == "AWS_DEFAULT_REGION" {
@@ -189,15 +190,6 @@ func scopedEnv(parent []string, creds awscli.ScopedCredentials) []string {
 		env = append(env, "AWS_REGION="+creds.Region, "AWS_DEFAULT_REGION="+creds.Region)
 	}
 	return env
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 // scopedPolicyDir は 名前で引くポリシーの置き場($XDG_CONFIG_HOME/awsp/policies 無ければ ~/.config/awsp/policies)

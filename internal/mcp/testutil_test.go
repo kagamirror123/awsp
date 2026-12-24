@@ -117,8 +117,6 @@ func (f *fakeOIDCClient) counts() (register int, start int, create int) {
 	return f.registerCalls, f.startCalls, f.createCalls
 }
 
-func strPtr(v string) *string { return &v }
-
 // writeJSONFile はテスト用に JSON ファイルを書く(存在しないディレクトリは作る)
 func writeJSONFile(t *testing.T, path string, value any) {
 	t.Helper()

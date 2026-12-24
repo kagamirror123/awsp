@@ -13,12 +13,12 @@ import (
 	"charm.land/fang/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	awssdkconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/charmbracelet/x/term"
 	"github.com/kagamirror123/awsp/internal/awscli"
 	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/kagamirror123/awsp/internal/prompt"
 	"github.com/kagamirror123/awsp/internal/ui"
-	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
 
@@ -100,7 +100,7 @@ func handleCLIError(w io.Writer, styles fang.Styles, err error) {
 
 	// Fang は w をラップした writer で渡すため w 自身では端末判定できない
 	// エラー出力先は常に stderr なので os.Stderr で判定する
-	if !isatty.IsTerminal(os.Stderr.Fd()) {
+	if !term.IsTerminal(os.Stderr.Fd()) {
 		_, _ = fmt.Fprintln(w, err.Error())
 		return
 	}
@@ -193,7 +193,7 @@ func newRootCmd() *cobra.Command {
 				loginOutput = stderr
 			}
 
-			selector := prompt.NewSelectorWithIO(os.Stdin, selectorOutput)
+			selector := prompt.NewSelector(os.Stdin, selectorOutput)
 			awsClient := awscli.NewClient()
 
 			runner := awsp.NewRunner(awsp.RunnerOptions{
@@ -250,7 +250,7 @@ func newRootCmd() *cobra.Command {
 	cmd.AddCommand(newListCmd())
 	cmd.AddCommand(newStatusCmd())
 	cmd.AddCommand(newPreflightCmd())
-	cmd.AddCommand(newLoginCmd(opts))
+	cmd.AddCommand(newLoginCmd())
 	cmd.AddCommand(newWhoamiCmd())
 	cmd.AddCommand(newConsoleCmd())
 	cmd.AddCommand(newScopedCmd())
@@ -359,5 +359,5 @@ func ensureKnownProfile(ctx context.Context, profile string, source string) (aws
 }
 
 func isStdinTTY() bool {
-	return isatty.IsTerminal(os.Stdin.Fd())
+	return term.IsTerminal(os.Stdin.Fd())
 }

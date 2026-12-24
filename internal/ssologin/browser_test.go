@@ -23,7 +23,7 @@ func TestDefaultOpenBrowserReportsLauncherExitFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	if err := defaultOpenBrowser("https://example.invalid/"); err == nil {
+	if err := OpenBrowser("https://example.invalid/"); err == nil {
 		t.Fatal("起動コマンドの失敗を見落としました")
 	}
 }

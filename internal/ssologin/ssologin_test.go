@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 	"github.com/kagamirror123/awsp/internal/awsconfig"
@@ -85,18 +87,18 @@ func testSession() awsconfig.SSOSession {
 
 func registerOutput() *ssooidc.RegisterClientOutput {
 	return &ssooidc.RegisterClientOutput{
-		ClientId:              strPtr("client-id"),
-		ClientSecret:          strPtr("client-secret"),
+		ClientId:              aws.String("client-id"),
+		ClientSecret:          aws.String("client-secret"),
 		ClientSecretExpiresAt: time.Now().Add(90 * 24 * time.Hour).Unix(),
 	}
 }
 
 func startOutput() *ssooidc.StartDeviceAuthorizationOutput {
 	return &ssooidc.StartDeviceAuthorizationOutput{
-		DeviceCode:              strPtr("device-code"),
-		UserCode:                strPtr("ABCD-1234"),
-		VerificationUri:         strPtr("https://device.sso.us-west-2.amazonaws.com/"),
-		VerificationUriComplete: strPtr("https://device.sso.us-west-2.amazonaws.com/?user_code=ABCD-1234"),
+		DeviceCode:              aws.String("device-code"),
+		UserCode:                aws.String("ABCD-1234"),
+		VerificationUri:         aws.String("https://device.sso.us-west-2.amazonaws.com/"),
+		VerificationUriComplete: aws.String("https://device.sso.us-west-2.amazonaws.com/?user_code=ABCD-1234"),
 		ExpiresIn:               600,
 		Interval:                0,
 	}
@@ -162,9 +164,9 @@ func TestWait_PendingThenSuccess(t *testing.T) {
 		createResponses: []createTokenResponse{
 			{err: &ssooidctypes.AuthorizationPendingException{}},
 			{output: &ssooidc.CreateTokenOutput{
-				AccessToken:  strPtr("access-token"),
+				AccessToken:  aws.String("access-token"),
 				ExpiresIn:    3600,
-				RefreshToken: strPtr("refresh-token"),
+				RefreshToken: aws.String("refresh-token"),
 			}},
 		},
 	}
@@ -214,7 +216,7 @@ func TestWait_SlowDownIncreasesInterval(t *testing.T) {
 			{err: &ssooidctypes.AuthorizationPendingException{}},
 			{err: &ssooidctypes.SlowDownException{}},
 			{output: &ssooidc.CreateTokenOutput{
-				AccessToken: strPtr("access-token"),
+				AccessToken: aws.String("access-token"),
 				ExpiresIn:   3600,
 			}},
 		},
@@ -333,9 +335,9 @@ func TestWait_WrittenFileKeyAndFormat(t *testing.T) {
 	client := &fakeOIDCClient{
 		createResponses: []createTokenResponse{
 			{output: &ssooidc.CreateTokenOutput{
-				AccessToken:  strPtr("access-token"),
+				AccessToken:  aws.String("access-token"),
 				ExpiresIn:    3600,
-				RefreshToken: strPtr("refresh-token"),
+				RefreshToken: aws.String("refresh-token"),
 			}},
 		},
 	}
@@ -434,15 +436,22 @@ func startPKCEFlow(t *testing.T, client *fakeOIDCClient, cacheDir string, sessio
 	return flow
 }
 
-// callbackRedirectURI は flow.AuthorizationURL の redirect_uri クエリ値を取り出す
-func callbackRedirectURI(t *testing.T, flow *Flow) string {
+// authorizeQuery は 認可 URL のクエリを返す
+func authorizeQuery(t *testing.T, flow *Flow) url.Values {
 	t.Helper()
 
 	parsed, err := url.Parse(flow.AuthorizationURL)
 	if err != nil {
 		t.Fatalf("AuthorizationURL の parse に失敗: %v", err)
 	}
-	redirectURI := parsed.Query().Get("redirect_uri")
+	return parsed.Query()
+}
+
+// callbackRedirectURI は flow.AuthorizationURL の redirect_uri クエリ値を取り出す
+func callbackRedirectURI(t *testing.T, flow *Flow) string {
+	t.Helper()
+
+	redirectURI := authorizeQuery(t, flow).Get("redirect_uri")
 	if redirectURI == "" {
 		t.Fatal("redirect_uri が空")
 	}
@@ -501,19 +510,15 @@ func TestPKCE_RegisterClientAndAuthorizationURL(t *testing.T) {
 	if !reflect.DeepEqual(client.registerInput.RedirectUris, []string{"http://127.0.0.1/oauth/callback"}) {
 		t.Fatalf("RedirectUris が想定外(ポート無しのはず): %v", client.registerInput.RedirectUris)
 	}
-	if strVal(client.registerInput.IssuerUrl) != session.StartURL {
-		t.Fatalf("IssuerUrl が想定外: %s", strVal(client.registerInput.IssuerUrl))
+	if aws.ToString(client.registerInput.IssuerUrl) != session.StartURL {
+		t.Fatalf("IssuerUrl が想定外: %s", aws.ToString(client.registerInput.IssuerUrl))
 	}
 	if !reflect.DeepEqual(client.registerInput.Scopes, session.RegistrationScopes) {
 		t.Fatalf("Scopes が想定外: %v", client.registerInput.Scopes)
 	}
 
 	// AuthorizationURL のクエリ検証
-	parsed, err := url.Parse(flow.AuthorizationURL)
-	if err != nil {
-		t.Fatalf("AuthorizationURL の parse に失敗: %v", err)
-	}
-	q := parsed.Query()
+	q := authorizeQuery(t, flow)
 
 	if q.Get("response_type") != "code" {
 		t.Fatalf("response_type が想定外: %s", q.Get("response_type"))
@@ -562,21 +567,17 @@ func TestPKCE_StartAndWait_Success(t *testing.T) {
 		registerOutput: registerOutput(),
 		createResponses: []createTokenResponse{
 			{output: &ssooidc.CreateTokenOutput{
-				AccessToken:  strPtr("access-token"),
+				AccessToken:  aws.String("access-token"),
 				ExpiresIn:    3600,
-				RefreshToken: strPtr("refresh-token"),
+				RefreshToken: aws.String("refresh-token"),
 			}},
 		},
 	}
 
 	flow := startPKCEFlow(t, client, cacheDir, session)
 
-	parsed, err := url.Parse(flow.AuthorizationURL)
-	if err != nil {
-		t.Fatalf("AuthorizationURL の parse に失敗: %v", err)
-	}
-	state := parsed.Query().Get("state")
-	codeChallenge := parsed.Query().Get("code_challenge")
+	state := authorizeQuery(t, flow).Get("state")
+	codeChallenge := authorizeQuery(t, flow).Get("code_challenge")
 	redirectURI := callbackRedirectURI(t, flow)
 
 	_, body := getCallback(t, flow, "?code=abc&state="+url.QueryEscape(state))
@@ -596,20 +597,20 @@ func TestPKCE_StartAndWait_Success(t *testing.T) {
 		t.Fatalf("CreateToken の呼び出し回数が想定外: %d", len(client.createInputs))
 	}
 	createInput := client.createInputs[0]
-	if strVal(createInput.GrantType) != "authorization_code" {
-		t.Fatalf("GrantType が想定外: %s", strVal(createInput.GrantType))
+	if aws.ToString(createInput.GrantType) != "authorization_code" {
+		t.Fatalf("GrantType が想定外: %s", aws.ToString(createInput.GrantType))
 	}
-	if strVal(createInput.Code) != "abc" {
-		t.Fatalf("Code が想定外: %s", strVal(createInput.Code))
+	if aws.ToString(createInput.Code) != "abc" {
+		t.Fatalf("Code が想定外: %s", aws.ToString(createInput.Code))
 	}
-	if strVal(createInput.RedirectUri) != redirectURI {
-		t.Fatalf("RedirectUri が想定外: got=%s want=%s", strVal(createInput.RedirectUri), redirectURI)
+	if aws.ToString(createInput.RedirectUri) != redirectURI {
+		t.Fatalf("RedirectUri が想定外: got=%s want=%s", aws.ToString(createInput.RedirectUri), redirectURI)
 	}
-	if strVal(createInput.ClientId) != "client-id" || strVal(createInput.ClientSecret) != "client-secret" {
-		t.Fatalf("client 情報が想定外: id=%s secret=%s", strVal(createInput.ClientId), strVal(createInput.ClientSecret))
+	if aws.ToString(createInput.ClientId) != "client-id" || aws.ToString(createInput.ClientSecret) != "client-secret" {
+		t.Fatalf("client 情報が想定外: id=%s secret=%s", aws.ToString(createInput.ClientId), aws.ToString(createInput.ClientSecret))
 	}
 
-	sum := sha256.Sum256([]byte(strVal(createInput.CodeVerifier)))
+	sum := sha256.Sum256([]byte(aws.ToString(createInput.CodeVerifier)))
 	wantChallenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	if wantChallenge != codeChallenge {
 		t.Fatalf("code_challenge が CodeVerifier の sha256 と一致しない: got=%s want=%s", codeChallenge, wantChallenge)
@@ -626,7 +627,7 @@ func TestPKCE_IgnoresOtherResponses(t *testing.T) {
 	client := &fakeOIDCClient{
 		registerOutput: registerOutput(),
 		createResponses: []createTokenResponse{
-			{output: &ssooidc.CreateTokenOutput{AccessToken: strPtr("access-token"), ExpiresIn: 3600}},
+			{output: &ssooidc.CreateTokenOutput{AccessToken: aws.String("access-token"), ExpiresIn: 3600}},
 		},
 	}
 	flow := startPKCEFlow(t, client, t.TempDir(), testSession())
@@ -637,14 +638,14 @@ func TestPKCE_IgnoresOtherResponses(t *testing.T) {
 			t.Fatalf("%q を受け付けた: status=%d", query, status)
 		}
 	}
-	if status, _ := getCallback(t, flow, "?code=abc&state="+url.QueryEscape(flow.state)); status != http.StatusOK {
+	if status, _ := getCallback(t, flow, "?code=abc&state="+url.QueryEscape(authorizeQuery(t, flow).Get("state"))); status != http.StatusOK {
 		t.Fatalf("本物の応答を断った: status=%d", status)
 	}
 
 	if _, err := flow.Wait(t.Context()); err != nil {
 		t.Fatalf("Wait が失敗: %v", err)
 	}
-	if len(client.createInputs) != 1 || strVal(client.createInputs[0].Code) != "abc" {
+	if len(client.createInputs) != 1 || aws.ToString(client.createInputs[0].Code) != "abc" {
 		t.Fatalf("本物の応答の code で交換していない: %+v", client.createInputs)
 	}
 }
@@ -659,7 +660,7 @@ func TestPKCE_ErrorParamFails(t *testing.T) {
 
 	flow := startPKCEFlow(t, client, cacheDir, session)
 
-	getCallback(t, flow, "?error=access_denied&state="+url.QueryEscape(flow.state))
+	getCallback(t, flow, "?error=access_denied&state="+url.QueryEscape(authorizeQuery(t, flow).Get("state")))
 
 	_, err := flow.Wait(context.Background())
 	if err == nil {

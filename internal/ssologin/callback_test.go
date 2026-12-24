@@ -15,7 +15,7 @@ import (
 func TestCallbackServer_ClosesWithoutWaitingForSpareConnection(t *testing.T) {
 	t.Parallel()
 
-	server, err := startCallbackServer("127.0.0.1:0", "state")
+	server, err := startCallbackServer("state")
 	if err != nil {
 		t.Fatal(err)
 	}

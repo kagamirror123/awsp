@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 	"github.com/kagamirror123/awsp/internal/awsconfig"
@@ -19,7 +21,7 @@ import (
 const (
 	deviceGrantType   = "urn:ietf:params:oauth:grant-type:device_code"
 	authCodeGrantType = "authorization_code"
-	defaultClientName = "awsp"
+	clientName        = "awsp"
 	publicClientType  = "public"
 
 	// MethodDeviceCode は device authorization flow を表す Flow.Method の値
@@ -41,8 +43,8 @@ const (
 	// PKCE は毎回ポートが変わるため RegisterClient にはポート無しの固定値を渡す(aws CLI と同じ)
 	redirectURIWithoutPort = "http://127.0.0.1" + redirectPath
 
-	// defaultListenAddr は PKCE のローカルコールバックサーバーの既定 listen アドレス
-	defaultListenAddr = "127.0.0.1:0"
+	// callbackListenAddr は PKCE のローカルコールバックサーバーの listen アドレス(空きポート)
+	callbackListenAddr = "127.0.0.1:0"
 
 	// authCodeOverallTimeout は PKCE の待ち上限(開始から) aws CLI の _OVERALL_TIMEOUT と同じ
 	// device code と違い認可コード自体に有効期限が無いため awsp 側で上限を持つ
@@ -85,14 +87,9 @@ type Options struct {
 	CacheDir string
 	// OpenBrowser は認可 URL を開く関数 未指定時は OS 標準のオープンコマンド
 	OpenBrowser func(url string) error
-	// ClientName は RegisterClient に渡すクライアント名 未指定時は "awsp"
-	ClientName string
 	// UseDeviceCode を true にすると device authorization flow を使う(opt-in)
 	// 既定(false)は Authorization Code + PKCE(D12 2026-09-16 改訂)
 	UseDeviceCode bool
-	// ListenAddr は PKCE のローカルコールバックサーバーの listen アドレス
-	// 未指定時は "127.0.0.1:0"(空きポート) テストでの固定に使う想定
-	ListenAddr string
 	// DualStack を true にすると認可 URL を dual-stack のエンドポイント(oidc.<region>.api.aws)にする(D37)
 	// Client のエンドポイントと同じ系統にそろえる
 	DualStack bool
@@ -130,9 +127,8 @@ type Flow struct {
 	// deviceCode は device code のときだけ使う
 	deviceCode string
 
-	// codeVerifier state redirectURI callback は PKCE のときだけ使う
+	// codeVerifier redirectURI callback は PKCE のときだけ使う
 	codeVerifier string
-	state        string
 	redirectURI  string
 	callback     *callbackServer
 }
@@ -164,14 +160,9 @@ func Start(ctx context.Context, session awsconfig.SSOSession, opts Options) (*Fl
 		cacheDir = dir
 	}
 
-	clientName := opts.ClientName
-	if clientName == "" {
-		clientName = defaultClientName
-	}
-
 	tokenPath := ssocache.TokenPath(cacheDir, session.CacheKey())
 
-	clientID, clientSecret, registrationExpiresAt, err := registerClient(ctx, opts.Client, clientName, session, opts.UseDeviceCode)
+	clientID, clientSecret, registrationExpiresAt, err := registerClient(ctx, opts.Client, session, opts.UseDeviceCode)
 	if err != nil {
 		return nil, err
 	}
@@ -217,19 +208,18 @@ func describeTokenError(err error) (message string, ok bool) {
 func registerClient(
 	ctx context.Context,
 	client OIDCClient,
-	clientName string,
 	session awsconfig.SSOSession,
 	useDeviceCode bool,
 ) (clientID string, clientSecret string, registrationExpiresAt time.Time, err error) {
 	input := &ssooidc.RegisterClientInput{
-		ClientName: strPtr(clientName),
-		ClientType: strPtr(publicClientType),
+		ClientName: aws.String(clientName),
+		ClientType: aws.String(publicClientType),
 		Scopes:     session.RegistrationScopes,
 	}
 	if !useDeviceCode {
 		input.GrantTypes = authGrantTypes
 		input.RedirectUris = []string{redirectURIWithoutPort}
-		input.IssuerUrl = strPtr(session.StartURL)
+		input.IssuerUrl = aws.String(session.StartURL)
 	}
 
 	output, registerErr := client.RegisterClient(ctx, input)
@@ -237,7 +227,7 @@ func registerClient(
 		return "", "", time.Time{}, fmt.Errorf("OIDC クライアント登録に失敗: %w", registerErr)
 	}
 
-	return strVal(output.ClientId), strVal(output.ClientSecret), time.Unix(output.ClientSecretExpiresAt, 0).UTC(), nil
+	return aws.ToString(output.ClientId), aws.ToString(output.ClientSecret), time.Unix(output.ClientSecretExpiresAt, 0).UTC(), nil
 }
 
 func sleepContext(ctx context.Context, d time.Duration) error {
@@ -250,15 +240,4 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
-}
-
-func strPtr(v string) *string {
-	return &v
-}
-
-func strVal(v *string) string {
-	if v == nil {
-		return ""
-	}
-	return *v
 }

@@ -24,11 +24,6 @@ func startAuthCodeFlow(
 	tokenPath, clientID, clientSecret string,
 	registrationExpiresAt time.Time,
 ) (*Flow, error) {
-	listenAddr := opts.ListenAddr
-	if listenAddr == "" {
-		listenAddr = defaultListenAddr
-	}
-
 	codeVerifier, err := generateCodeVerifier()
 	if err != nil {
 		return nil, fmt.Errorf("PKCE の code_verifier 生成に失敗: %w", err)
@@ -37,7 +32,7 @@ func startAuthCodeFlow(
 	if err != nil {
 		return nil, fmt.Errorf("state の生成に失敗: %w", err)
 	}
-	callback, err := startCallbackServer(listenAddr, state)
+	callback, err := startCallbackServer(state)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +57,6 @@ func startAuthCodeFlow(
 		clientSecret:          clientSecret,
 		registrationExpiresAt: registrationExpiresAt,
 		codeVerifier:          codeVerifier,
-		state:                 state,
 		redirectURI:           redirectURI,
 		callback:              callback,
 	}
@@ -106,10 +100,10 @@ func (f *Flow) exchangeAuthCode(ctx context.Context, code string) (Result, error
 	output, err := f.client.CreateToken(ctx, &ssooidc.CreateTokenInput{
 		ClientId:     &f.clientID,
 		ClientSecret: &f.clientSecret,
-		GrantType:    strPtr(authCodeGrantType),
-		Code:         strPtr(code),
-		RedirectUri:  strPtr(f.redirectURI),
-		CodeVerifier: strPtr(f.codeVerifier),
+		GrantType:    aws.String(authCodeGrantType),
+		Code:         aws.String(code),
+		RedirectUri:  aws.String(f.redirectURI),
+		CodeVerifier: aws.String(f.codeVerifier),
 	})
 	if err != nil {
 		if msg, ok := describeTokenError(err); ok {

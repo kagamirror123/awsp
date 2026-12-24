@@ -24,9 +24,9 @@ type callbackServer struct {
 	resultCh      chan callbackResult
 }
 
-// startCallbackServer は addr で listen し PKCE のコールバックを待つサーバーを起動する
-func startCallbackServer(addr, state string) (*callbackServer, error) {
-	listener, err := net.Listen("tcp", addr)
+// startCallbackServer は空きポートで listen し PKCE のコールバックを待つサーバーを起動する
+func startCallbackServer(state string) (*callbackServer, error) {
+	listener, err := net.Listen("tcp", callbackListenAddr)
 	if err != nil {
 		return nil, fmt.Errorf("ローカルコールバックサーバーの起動に失敗: %w", err)
 	}

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,18 +52,18 @@ func loginTestDeps(t *testing.T, oidc *fakeOIDCClient, openBrowser func(string) 
 
 func fakeRegisterOutput() *ssooidc.RegisterClientOutput {
 	return &ssooidc.RegisterClientOutput{
-		ClientId:              strPtr("client-id"),
-		ClientSecret:          strPtr("client-secret"),
+		ClientId:              aws.String("client-id"),
+		ClientSecret:          aws.String("client-secret"),
 		ClientSecretExpiresAt: time.Now().Add(90 * 24 * time.Hour).Unix(),
 	}
 }
 
 func fakeStartOutput() *ssooidc.StartDeviceAuthorizationOutput {
 	return &ssooidc.StartDeviceAuthorizationOutput{
-		DeviceCode:              strPtr("device-code"),
-		UserCode:                strPtr("ABCD-1234"),
-		VerificationUri:         strPtr("https://device.sso.us-west-2.amazonaws.com/"),
-		VerificationUriComplete: strPtr("https://device.sso.us-west-2.amazonaws.com/?user_code=ABCD-1234"),
+		DeviceCode:              aws.String("device-code"),
+		UserCode:                aws.String("ABCD-1234"),
+		VerificationUri:         aws.String("https://device.sso.us-west-2.amazonaws.com/"),
+		VerificationUriComplete: aws.String("https://device.sso.us-west-2.amazonaws.com/?user_code=ABCD-1234"),
 		ExpiresIn:               600,
 		Interval:                0,
 	}
@@ -138,9 +140,9 @@ func TestLogin_BrowserFailureReturnsPendingThenJoinsToOK(t *testing.T) {
 	ctx := context.Background()
 
 	createFn, release := blockingCreateToken(&ssooidc.CreateTokenOutput{
-		AccessToken:  strPtr("access-token"),
+		AccessToken:  aws.String("access-token"),
 		ExpiresIn:    3600,
-		RefreshToken: strPtr("refresh-token"),
+		RefreshToken: aws.String("refresh-token"),
 	}, nil)
 
 	oidc := &fakeOIDCClient{
@@ -193,7 +195,7 @@ func TestLogin_ConcurrentCallsStartDeviceFlowOnce(t *testing.T) {
 	ctx := context.Background()
 
 	createFn, release := blockingCreateToken(&ssooidc.CreateTokenOutput{
-		AccessToken: strPtr("access-token"),
+		AccessToken: aws.String("access-token"),
 		ExpiresIn:   3600,
 	}, nil)
 
@@ -296,7 +298,7 @@ func TestLogin_TimeoutReturnsPendingWithoutKillingFlow(t *testing.T) {
 
 	ctx := context.Background()
 	createFn, release := blockingCreateToken(&ssooidc.CreateTokenOutput{
-		AccessToken: strPtr("access-token"),
+		AccessToken: aws.String("access-token"),
 		ExpiresIn:   3600,
 	}, nil)
 
@@ -346,9 +348,9 @@ func TestLogin_PKCE_IsDefaultAndBrowserFailureJoinsToOK(t *testing.T) {
 	ctx := context.Background()
 
 	createFn, release := blockingCreateToken(&ssooidc.CreateTokenOutput{
-		AccessToken:  strPtr("access-token"),
+		AccessToken:  aws.String("access-token"),
 		ExpiresIn:    3600,
-		RefreshToken: strPtr("refresh-token"),
+		RefreshToken: aws.String("refresh-token"),
 	}, nil)
 
 	oidc := &fakeOIDCClient{

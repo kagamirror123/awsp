@@ -16,12 +16,12 @@ import (
 
 type loginRunner func(context.Context, awsconfig.SSOSession, string, awsp.LoginDeps, awsp.LoginOptions) (awsp.LoginResult, error)
 
-func newLoginCmd(opts *rootOptions) *cobra.Command {
-	return newLoginCmdWithRunner(opts, awsp.Login)
+func newLoginCmd() *cobra.Command {
+	return newLoginCmdWithRunner(awsp.Login)
 }
 
 // newLoginCmdWithRunner はコマンドの出力契約をネットワークなしで検証するため実行処理を注入する。
-func newLoginCmdWithRunner(opts *rootOptions, runLogin loginRunner) *cobra.Command {
+func newLoginCmdWithRunner(runLogin loginRunner) *cobra.Command {
 	var ssoSessionName string
 	var timeout time.Duration
 	var noBrowser bool
@@ -57,7 +57,7 @@ func newLoginCmdWithRunner(opts *rootOptions, runLogin loginRunner) *cobra.Comma
 			}
 
 			output := ui.NewWriter(cmd.OutOrStdout())
-			if opts.shellMode() || jsonOutput {
+			if jsonOutput {
 				output = ui.NewWriter(cmd.ErrOrStderr())
 			}
 

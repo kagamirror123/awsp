@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
 	"github.com/kagamirror123/awsp/internal/awsconfig"
@@ -33,15 +35,15 @@ func startDeviceFlow(
 		interval = defaultPollInterval
 	}
 
-	authURL := strVal(authOutput.VerificationUriComplete)
+	authURL := aws.ToString(authOutput.VerificationUriComplete)
 	if authURL == "" {
-		authURL = strVal(authOutput.VerificationUri)
+		authURL = aws.ToString(authOutput.VerificationUri)
 	}
 
 	flow := &Flow{
 		Method:                MethodDeviceCode,
 		AuthorizationURL:      authURL,
-		UserCode:              strVal(authOutput.UserCode),
+		UserCode:              aws.ToString(authOutput.UserCode),
 		ExpiresAt:             time.Now().Add(time.Duration(authOutput.ExpiresIn) * time.Second),
 		Interval:              interval,
 		client:                opts.Client,
@@ -49,7 +51,7 @@ func startDeviceFlow(
 		tokenPath:             tokenPath,
 		clientID:              clientID,
 		clientSecret:          clientSecret,
-		deviceCode:            strVal(authOutput.DeviceCode),
+		deviceCode:            aws.ToString(authOutput.DeviceCode),
 		registrationExpiresAt: registrationExpiresAt,
 	}
 
@@ -81,7 +83,7 @@ func (f *Flow) waitDeviceCode(ctx context.Context) (Result, error) {
 		output, err := f.client.CreateToken(ctx, &ssooidc.CreateTokenInput{
 			ClientId:     &f.clientID,
 			ClientSecret: &f.clientSecret,
-			GrantType:    strPtr(deviceGrantType),
+			GrantType:    aws.String(deviceGrantType),
 			DeviceCode:   &f.deviceCode,
 		})
 		if err == nil {

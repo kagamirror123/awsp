@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 )
 
@@ -16,12 +18,12 @@ func (f *Flow) persistToken(output *ssooidc.CreateTokenOutput) (Result, error) {
 	file := tokenFile{
 		StartURL:              f.session.StartURL,
 		Region:                f.session.Region,
-		AccessToken:           strVal(output.AccessToken),
+		AccessToken:           aws.ToString(output.AccessToken),
 		ExpiresAt:             expiresAt.Format(timeLayout),
 		ClientID:              f.clientID,
 		ClientSecret:          f.clientSecret,
 		RegistrationExpiresAt: f.registrationExpiresAt.UTC().Format(timeLayout),
-		RefreshToken:          strVal(output.RefreshToken),
+		RefreshToken:          aws.ToString(output.RefreshToken),
 	}
 
 	if err := writeTokenFileAtomic(f.tokenPath, file); err != nil {

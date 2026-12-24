@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	"github.com/aws/smithy-go"
 	"github.com/kagamirror123/awsp/internal/awscli"
@@ -44,7 +46,7 @@ func TestLogin_RevokedUnexpiredSessionReauthenticates(t *testing.T) {
 
 func successfulOIDC() *fakeOIDCClient {
 	return &fakeOIDCClient{registerOutput: fakeRegisterOutput(), startOutput: fakeStartOutput(), createToken: func(int) (*ssooidc.CreateTokenOutput, error) {
-		return &ssooidc.CreateTokenOutput{AccessToken: strPtr("test-token"), ExpiresIn: 3600}, nil
+		return &ssooidc.CreateTokenOutput{AccessToken: aws.String("test-token"), ExpiresIn: 3600}, nil
 	}}
 }
 
