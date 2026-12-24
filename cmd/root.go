@@ -226,7 +226,7 @@ func newRootCmd() *cobra.Command {
 		&opts.shell,
 		"shell",
 		"",
-		"親シェルへ反映するためのコマンドを標準出力へ出す(posix|fish。値なしは posix)",
+		"親シェルへ反映するコマンドを標準出力へ出す (posix か fish。値なしは posix)",
 	)
 	// 値なしの --shell を許す(既存の zsh 関数が `--shell` 単独で呼ぶため)。値は --shell=fish の形で渡す
 	cmd.Flags().Lookup("shell").NoOptDefVal = "posix"

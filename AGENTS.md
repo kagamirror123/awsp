@@ -46,7 +46,7 @@ A guide for agents working in this repository.
 - Write docstrings and comments in Japanese.
 - Avoid unnecessary abstraction.
 - Write error messages that tell the user what to do next.
-- Start Cobra `Short` / `Long` text in Japanese. Fang title-cases the first word, which turns "AWS" into "Aws". Do not show design IDs (such as D1) in user-facing text.
+- Start Cobra `Short` / `Long` text in Japanese. Fang title-cases everything up to the first space, flag descriptions included, which turns "AWS" into "Aws". Do not show design IDs (such as D1) in user-facing text.
 
 ## Main directories
 

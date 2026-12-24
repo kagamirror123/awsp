@@ -139,7 +139,7 @@ func newScopedCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&profile, "profile", "p", "", "絞る元の profile(省略時は AWS_PROFILE)")
 	cmd.Flags().StringArrayVar(&policyNames, "policy", nil, "重ねるポリシーの名前かパス(複数可。指定順に重ねる)")
 	cmd.Flags().StringArrayVar(&vars, "set", nil, "ポリシーの {{key}} を置き換える key=value(複数可)")
-	cmd.Flags().StringVar(&reason, "reason", "", "用途(半角の英数字と記号。CloudTrail の発行イベントに残る)")
+	cmd.Flags().StringVar(&reason, "reason", "", "用途 (半角の英数字と記号。CloudTrail の発行イベントに残る)")
 	cmd.Flags().DurationVar(&duration, "duration", 15*time.Minute, "認証情報の有効期間")
 	cmd.Flags().StringVar(&sourceConfig, "source-config", "", "元の認証情報を取る config(省略時は "+scopedConfigFileEnv+"、無ければ AWS_CONFIG_FILE)")
 	_ = cmd.RegisterFlagCompletionFunc("profile", completeProfileNames)

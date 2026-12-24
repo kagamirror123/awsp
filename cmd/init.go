@@ -14,7 +14,7 @@ import (
 func newInitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "init",
-		Short:   "シェル連携スクリプトを出力(zsh / bash / fish)",
+		Short:   "シェル連携の関数を出力 (zsh / bash / fish)",
 		Example: "  eval \"$(awsp init zsh)\"\n  eval \"$(awsp init bash)\"\n  awsp init fish | source",
 	}
 
