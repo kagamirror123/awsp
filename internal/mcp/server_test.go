@@ -106,6 +106,10 @@ func TestToolsList_AllFourToolsHaveOutputSchema(t *testing.T) {
 		if tool.Description == "" {
 			t.Errorf("%s: Description が空", tool.Name)
 		}
+		// 壊す操作は無いので クライアントが確認を挟むべき道具と見なさないようにする
+		if hints := tool.Annotations; hints == nil || !hints.ReadOnlyHint && (hints.DestructiveHint == nil || *hints.DestructiveHint) {
+			t.Errorf("%s: 壊す操作に見える注釈になっている: %+v", tool.Name, hints)
+		}
 	}
 	for name, found := range want {
 		if !found {

@@ -107,8 +107,10 @@ func NewServer(ctx context.Context, deps Deps, impl *sdkmcp.Implementation) *sdk
 			"Timeout includes startup. If no authorization URL is available yet, returns status=pending with phase=starting; call login again to check progress. The startup APIs have a 30-second deadline. Calling login again for a target that is already being logged in joins the same flow instead of " +
 			"starting a duplicate one. " + d11Note + " " + noTokenNote,
 		Annotations: &sdkmcp.ToolAnnotations{
-			ReadOnlyHint:  false,
-			OpenWorldHint: new(true),
+			// トークンのキャッシュを足すだけで何も壊さない 有効なら何もしない
+			DestructiveHint: new(false),
+			IdempotentHint:  true,
+			OpenWorldHint:   new(true),
 		},
 	}, h.login)
 
