@@ -296,7 +296,7 @@ func newCompletionCmd(rootCmd *cobra.Command) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch args[0] {
 			case "bash":
-				return rootCmd.GenBashCompletion(cmd.OutOrStdout())
+				return rootCmd.GenBashCompletionV2(cmd.OutOrStdout(), true)
 			case "zsh":
 				return rootCmd.GenZshCompletion(cmd.OutOrStdout())
 			case "fish":
