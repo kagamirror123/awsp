@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
@@ -19,7 +20,7 @@ import (
 // scopedConfigFileEnv は 元の認証情報を取る config を AWS_CONFIG_FILE と別に指す環境変数
 const scopedConfigFileEnv = "AWSP_SCOPED_CONFIG_FILE"
 
-// scopedCredentialEnv は 子プロセスへ渡す前に取り除く環境変数
+// scopedCredentialEnv は コマンドへ渡す前に取り除く環境変数
 // profile や前の認証情報が残ると 絞った認証情報より優先されることがある
 var scopedCredentialEnv = []string{
 	"AWS_PROFILE", "AWS_DEFAULT_PROFILE",
@@ -73,6 +74,10 @@ func newScopedCmd() *cobra.Command {
 			if duration < time.Second || duration > awscli.ScopedMaxDuration {
 				return errors.New("--duration は 1 秒から 36 時間の間にしてください")
 			}
+			command, err := exec.LookPath(args[0])
+			if err != nil {
+				return fmt.Errorf("コマンドが見つかりません: %w", err)
+			}
 
 			parsedVars, err := awsp.ParseScopedVars(vars)
 			if err != nil {
@@ -122,20 +127,11 @@ func newScopedCmd() *cobra.Command {
 				profile, awscli.RoleName(creds.ARN), creds.PolicyLayers, creds.Expiration.Local().Format("15:04:05"),
 			)
 
+			// 子プロセスにせず awsp 自身をコマンドに置き換える 成功したら戻らない
+			// 終了コードがそのまま伝わり Ctrl+C や SIGTERM もコマンドに直接届いて後始末が終わるまで待てる
 			//nolint:gosec // 利用者が -- の後ろに書いたコマンドをそのまま実行するのが役目
-			child := exec.CommandContext(cmd.Context(), args[0], args[1:]...)
-			child.Stdin = os.Stdin
-			child.Stdout = cmd.OutOrStdout()
-			child.Stderr = cmd.ErrOrStderr()
-			child.Env = scopedEnv(os.Environ(), creds)
-			if err := child.Run(); err != nil {
-				var exitErr *exec.ExitError
-				if errors.As(err, &exitErr) {
-					return newSilentExit(exitErr.ExitCode())
-				}
-				return fmt.Errorf("コマンドを実行できません: %w", err)
-			}
-			return nil
+			err = syscall.Exec(command, args, scopedEnv(os.Environ(), creds))
+			return fmt.Errorf("コマンドを実行できません: %s: %w", command, err)
 		},
 	}
 

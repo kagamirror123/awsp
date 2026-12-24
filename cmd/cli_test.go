@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -238,7 +240,8 @@ func (f *fakeAWS) sts(signer string, body string) (call string, response string)
 	input, _ := url.ParseQuery(body)
 	action := input.Get("Action")
 	call = signer + ": " + action
-	arn := "arn:aws:sts::111122223333:assumed-role/" + signer + "/me"
+	// 絞った認証情報は + を足した名前にする ロールは変わらない
+	arn := "arn:aws:sts::111122223333:assumed-role/" + strings.TrimRight(signer, "+") + "/me"
 	credentials := func(role string) string {
 		return fmt.Sprintf(
 			`<Credentials><AccessKeyId>AKID%s</AccessKeyId><SecretAccessKey>%s</SecretAccessKey><SessionToken>%s</SessionToken><Expiration>2100-01-01T00:00:00Z</Expiration></Credentials>`,
@@ -359,5 +362,66 @@ func TestCLI_LoginIsReusedByFollowingCommands(t *testing.T) {
 	}
 	if got := env.run(t, nil, "whoami", "admin"); got.code != 0 || !strings.Contains(got.stdout, "assumed-role/Admin/me") {
 		t.Fatalf("ログイン後の whoami: %+v", got)
+	}
+}
+
+// ポリシーを重ねて絞った認証情報を コマンドにだけ渡す
+func TestCLI_ScopedRunsCommandWithScopedCredentials(t *testing.T) {
+	t.Parallel()
+
+	env := newCLIEnv(t)
+	env.writeToken(t, time.Now().Add(time.Hour))
+	env.write(t, ".config/awsp/policies/always.json", `{"Statement": [{"Effect": "Allow"}]}`)
+	env.write(t, ".config/awsp/policies/deploy.json", `{"Resource": "{{stack}}"}`)
+	scoped := []string{"scoped", "--profile", "dev", "--policy", "deploy", "--set", "stack=api", "--reason", "deploy api", "--"}
+
+	got := env.run(t, []string{"AWS_PROFILE=other"}, append(scoped, "sh", "-c", `echo "$AWS_ACCESS_KEY_ID ${AWS_PROFILE-unset} $AWS_REGION"; exit 3`)...)
+	if got.code != 3 || got.stdout != "AKIDDev++ unset us-west-2\n" || !strings.Contains(got.stderr, "(Dev) ポリシー 2 層") {
+		t.Errorf("終了コード=%d\nstdout=%s\nstderr=%s", got.code, got.stdout, got.stderr)
+	}
+	// 2 層目は 1 層目の認証情報で重ね 期限は最初の発行だけで決める
+	want := []string{
+		"GetRoleCredentials(Dev)",
+		`Dev: GetScopedCredentials policy={"Statement":[{"Effect":"Allow"}]} duration=900`,
+		`Dev+: GetScopedCredentials policy={"Resource":"api"} duration=`,
+	}
+	if !slices.Equal(got.calls, want) {
+		t.Errorf("API の呼び出し\n got=%q\nwant=%q", got.calls, want)
+	}
+
+	got = env.run(t, nil, append(scoped, "no-such-command")...)
+	if got.code != 1 || !strings.Contains(got.stderr, "コマンドが見つかりません") || len(got.calls) != 0 {
+		t.Errorf("無いコマンドのために認証情報を発行した: %+v", got)
+	}
+}
+
+// 止めるシグナルはコマンドに直接届き awsp は後始末が終わるまで戻らない
+func TestCLI_ScopedPassesSignalsToCommand(t *testing.T) {
+	t.Parallel()
+
+	env := newCLIEnv(t)
+	env.writeToken(t, time.Now().Add(time.Hour))
+	env.write(t, "policy.json", `{}`)
+	command := env.command(t, nil, "scoped", "--profile", "dev", "--policy", filepath.Join(env.home, "policy.json"), "--reason", "test", "--",
+		"sh", "-c", `trap 'echo cleaned; exit 7' TERM; echo ready; while :; do sleep 0.05; done`)
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewScanner(stdout)
+	if !lines.Scan() || lines.Text() != "ready" {
+		t.Fatalf("コマンドが始まらない: %q", lines.Text())
+	}
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if !lines.Scan() || lines.Text() != "cleaned" {
+		t.Errorf("SIGTERM がコマンドに届いていない: %q", lines.Text())
+	}
+	if err := command.Wait(); command.ProcessState.ExitCode() != 7 {
+		t.Errorf("コマンドの終了コードになっていない: %v", err)
 	}
 }
