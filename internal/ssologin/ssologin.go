@@ -54,26 +54,6 @@ const (
 // authGrantTypes は PKCE 用クライアント登録で指定する grantTypes
 var authGrantTypes = []string{authCodeGrantType, "refresh_token"}
 
-// OIDCClient は ssooidc.Client のうちログインフローに必要なメソッドだけを抜き出したインターフェース
-// テストではフェイクに差し替える *ssooidc.Client はこれを自然に満たす
-type OIDCClient interface {
-	RegisterClient(
-		ctx context.Context,
-		params *ssooidc.RegisterClientInput,
-		optFns ...func(*ssooidc.Options),
-	) (*ssooidc.RegisterClientOutput, error)
-	StartDeviceAuthorization(
-		ctx context.Context,
-		params *ssooidc.StartDeviceAuthorizationInput,
-		optFns ...func(*ssooidc.Options),
-	) (*ssooidc.StartDeviceAuthorizationOutput, error)
-	CreateToken(
-		ctx context.Context,
-		params *ssooidc.CreateTokenInput,
-		optFns ...func(*ssooidc.Options),
-	) (*ssooidc.CreateTokenOutput, error)
-}
-
 // Options は Start の挙動を制御する
 type Options struct {
 	// Client は OIDC クライアント 必須
@@ -85,13 +65,6 @@ type Options struct {
 	// UseDeviceCode を true にすると device authorization flow を使う(opt-in)
 	// 既定(false)は Authorization Code + PKCE(D12 2026-09-16 改訂)
 	UseDeviceCode bool
-	// DualStack を true にすると認可 URL を dual-stack のエンドポイント(oidc.<region>.api.aws)にする(D37)
-	// Client のエンドポイントと同じ系統にそろえる
-	DualStack bool
-	// AuthorizeBaseURL は認可 URL のベース(スキーム+ホスト、末尾スラッシュ無し)
-	// 未指定時は sso_region と DualStack から SDK のエンドポイント規則で導出する
-	// テストで実サーバーの代わりに差し替えるためのフック
-	AuthorizeBaseURL string
 }
 
 // Flow はログインフロー開始後の状態を保持する 方式(device code / PKCE)に依存しない形にしてある
@@ -165,7 +138,7 @@ func Start(ctx context.Context, session awsconfig.SSOSession, opts Options) (*Fl
 	if opts.UseDeviceCode {
 		return startDeviceFlow(ctx, opts, session, tokenPath, clientID, clientSecret, registrationExpiresAt)
 	}
-	return startAuthCodeFlow(opts, session, tokenPath, clientID, clientSecret, registrationExpiresAt)
+	return startAuthCodeFlow(ctx, opts, session, tokenPath, clientID, clientSecret, registrationExpiresAt)
 }
 
 // Wait は承認完了まで待ち成功したらトークンファイルを書く 方式は f.Method で分岐する

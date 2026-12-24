@@ -77,6 +77,10 @@ func (f *fakeOIDCClient) CreateToken(
 	return resp.output, resp.err
 }
 
+func (f *fakeOIDCClient) Options() ssooidc.Options {
+	return ssooidc.New(ssooidc.Options{Region: "us-west-2"}).Options()
+}
+
 func testSession() awsconfig.SSOSession {
 	return awsconfig.SSOSession{
 		Name:               "corp",
@@ -518,7 +522,10 @@ func TestPKCE_RegisterClientAndAuthorizationURL(t *testing.T) {
 		t.Fatalf("Scopes が想定外: %v", client.registerInput.Scopes)
 	}
 
-	// AuthorizationURL のクエリ検証
+	// AuthorizationURL の検証 接続先は OIDC クライアントと同じ
+	if !strings.HasPrefix(flow.AuthorizationURL, "https://oidc.us-west-2.amazonaws.com/authorize?") {
+		t.Fatalf("AuthorizationURL が想定外: %s", flow.AuthorizationURL)
+	}
 	q := authorizeQuery(t, flow)
 
 	if q.Get("response_type") != "code" {

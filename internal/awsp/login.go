@@ -5,14 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
-	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	"github.com/kagamirror123/awsp/internal/awscli"
 	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/ssocache"
@@ -70,8 +67,7 @@ type LoginOptions struct {
 	// Force を true にすると 有効なセッションが残っていてもログインし直す
 	// 既定(false)は有効なら何もせず即返す(D4)
 	Force bool
-	// NewOIDCClient は sso-session の region から OIDC クライアントを作る
-	// 未指定時は sso-session に合わせたエンドポイントの ssooidc クライアントを使う(テストでフェイクへ差し替えるための注入点)
+	// NewOIDCClient はテストで OIDC クライアントをフェイクに差し替える 未指定時は ssologin.NewClient
 	NewOIDCClient func(region string) ssologin.OIDCClient
 
 	// cacheWatchInterval は承認待ちの間にトークンキャッシュを読み直す間隔 未指定時は defaultCacheWatchInterval
@@ -179,17 +175,13 @@ func Login(ctx context.Context, session awsconfig.SSOSession, profile string, de
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// 認可 URL と API のエンドポイントは同じ系統にそろえる(D37)
-	dualStack := dualStackState(session, os.LookupEnv)
-	newClient := opts.NewOIDCClient
-	if newClient == nil {
-		newClient = func(region string) ssologin.OIDCClient {
-			return ssooidc.New(ssooidc.Options{
-				Region:          region,
-				EndpointOptions: ssooidc.EndpointResolverOptions{UseDualStackEndpoint: dualStack},
-			})
+	// 有効なセッションでは作らず 更新とログインでは同じものを使う
+	newClient := sync.OnceValues(func() (ssologin.OIDCClient, error) {
+		if opts.NewOIDCClient != nil {
+			return opts.NewOIDCClient(session.Region), nil
 		}
-	}
+		return ssologin.NewClient(waitCtx, session)
+	})
 
 	now := time.Now()
 	if opts.Now != nil {
@@ -204,7 +196,11 @@ func Login(ctx context.Context, session awsconfig.SSOSession, profile string, de
 		state = eval.State
 		if err == nil && state != ssocache.StateOK && eval.AutoRefresh {
 			// 期限切れでも refreshToken が効けば ブラウザを開かずに取り直す(D36)
-			refreshed, refreshErr := refreshAccessToken(waitCtx, newClient(session.Region), tokenPath)
+			client, clientErr := newClient()
+			if clientErr != nil {
+				return LoginResult{}, clientErr
+			}
+			refreshed, refreshErr := refreshAccessToken(waitCtx, client, tokenPath)
 			switch {
 			case refreshErr == nil:
 				meta, state, eval.ExpiresAt = refreshed, ssocache.StateOK, refreshed.ExpiresAt
@@ -227,13 +223,16 @@ func Login(ctx context.Context, session awsconfig.SSOSession, profile string, de
 		}
 	}
 
+	client, err := newClient()
+	if err != nil {
+		return LoginResult{}, err
+	}
 	startCtx, cancelStart := context.WithTimeout(waitCtx, apiTimeout)
 	flow, err := ssologin.Start(startCtx, session, ssologin.Options{
-		Client:        newClient(session.Region),
+		Client:        client,
 		CacheDir:      cacheDir,
 		OpenBrowser:   opts.OpenBrowser,
 		UseDeviceCode: opts.UseDeviceCode,
-		DualStack:     dualStack == aws.DualStackEndpointStateEnabled,
 	})
 	cancelStart()
 	if err != nil {
@@ -305,23 +304,6 @@ func waitFlowOrOtherLogin(
 			return ssologin.Result{ExpiresAt: meta.ExpiresAt, HasRefreshToken: meta.HasRefreshToken}, nil
 		}
 	}
-}
-
-// dualStackState は OIDC エンドポイントを dual-stack にするかを決める(D37)
-// AWS_USE_DUALSTACK_ENDPOINT があればそれに従い 無ければアクセスポータルの URL で決める
-func dualStackState(session awsconfig.SSOSession, lookupEnv func(string) (string, bool)) aws.DualStackEndpointState {
-	if value, ok := lookupEnv("AWS_USE_DUALSTACK_ENDPOINT"); ok {
-		if enabled, err := strconv.ParseBool(value); err == nil {
-			if enabled {
-				return aws.DualStackEndpointStateEnabled
-			}
-			return aws.DualStackEndpointStateDisabled
-		}
-	}
-	if session.DualStack() {
-		return aws.DualStackEndpointStateEnabled
-	}
-	return aws.DualStackEndpointStateUnset
 }
 
 // refreshAccessToken は期限切れのアクセストークンを refreshToken で取り直す(D36)

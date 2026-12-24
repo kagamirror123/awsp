@@ -20,11 +20,17 @@ import (
 // startAuthCodeFlow はローカルコールバックサーバーを起動し PKCE 用の Flow を組み立てる(D12)
 // listen をブラウザ起動より先に始める(コールバックの取りこぼしを防ぐ)
 func startAuthCodeFlow(
+	ctx context.Context,
 	opts Options,
 	session awsconfig.SSOSession,
 	tokenPath, clientID, clientSecret string,
 	registrationExpiresAt time.Time,
 ) (*Flow, error) {
+	baseURL, err := authorizeBaseURL(ctx, opts.Client.Options())
+	if err != nil {
+		return nil, err
+	}
+
 	// RFC 7636 の code_verifier は 43〜128 文字 rand.Text は 26 文字以上(128 ビット以上)を返す
 	codeVerifier := rand.Text() + rand.Text()
 	state := uuid.NewV4().String()
@@ -34,7 +40,7 @@ func startAuthCodeFlow(
 	}
 
 	redirectURI := callback.redirectURIWithPort()
-	authorizationURL := buildAuthorizationURL(opts, session, authorizeURLParams{
+	authorizationURL := buildAuthorizationURL(baseURL, authorizeURLParams{
 		clientID:      clientID,
 		redirectURI:   redirectURI,
 		state:         state,
@@ -121,12 +127,7 @@ type authorizeURLParams struct {
 
 // buildAuthorizationURL は PKCE の認可 URL を組み立てる
 // クエリキーは AWS 独自の "scopes"(複数形)を含め aws CLI(SSOTokenFetcherAuth)と同じ形にする
-func buildAuthorizationURL(opts Options, session awsconfig.SSOSession, p authorizeURLParams) string {
-	base := strings.TrimSuffix(opts.AuthorizeBaseURL, "/")
-	if base == "" {
-		base = defaultAuthorizeBaseURL(session.Region, opts.DualStack)
-	}
-
+func buildAuthorizationURL(baseURL string, p authorizeURLParams) string {
 	query := url.Values{}
 	query.Set("response_type", "code")
 	query.Set("client_id", p.clientID)
@@ -136,20 +137,7 @@ func buildAuthorizationURL(opts Options, session awsconfig.SSOSession, p authori
 	query.Set("scopes", strings.Join(p.scopes, " "))
 	query.Set("code_challenge", p.codeChallenge)
 
-	return base + "/authorize?" + query.Encode()
-}
-
-// defaultAuthorizeBaseURL は sso_region から認可エンドポイントのベース URL を導出する
-// API と同じ SDK のエンドポイント規則を使うので 中国リージョンや dual-stack(D37)でも API と食い違わない
-func defaultAuthorizeBaseURL(region string, dualStack bool) string {
-	endpoint, err := ssooidc.NewDefaultEndpointResolverV2().ResolveEndpoint(context.Background(), ssooidc.EndpointParameters{
-		Region:       aws.String(region),
-		UseDualStack: aws.Bool(dualStack),
-	})
-	if err != nil {
-		return fmt.Sprintf("https://oidc.%s.amazonaws.com", region)
-	}
-	return strings.TrimSuffix(endpoint.URI.String(), "/")
+	return baseURL + "/authorize?" + query.Encode()
 }
 
 // computeCodeChallenge は PKCE の code_challenge(S256)を計算する

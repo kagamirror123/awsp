@@ -40,6 +40,10 @@ func (c *recoveryOIDC) CreateToken(context.Context, *ssooidc.CreateTokenInput, .
 	return &ssooidc.CreateTokenOutput{AccessToken: &token, ExpiresIn: 3600}, nil
 }
 
+func (c *recoveryOIDC) Options() ssooidc.Options {
+	return ssooidc.New(ssooidc.Options{Region: "us-west-2"}).Options()
+}
+
 func TestLogin_RecoversOnlyAuthenticationFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

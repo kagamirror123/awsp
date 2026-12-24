@@ -111,6 +111,10 @@ func (f *fakeOIDCClient) CreateToken(
 	return fn(calls)
 }
 
+func (f *fakeOIDCClient) Options() ssooidc.Options {
+	return ssooidc.New(ssooidc.Options{Region: "us-west-2"}).Options()
+}
+
 func (f *fakeOIDCClient) counts() (register int, start int, create int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
