@@ -49,11 +49,6 @@ const (
 	// authCodeOverallTimeout は PKCE の待ち上限(開始から) aws CLI の _OVERALL_TIMEOUT と同じ
 	// device code と違い認可コード自体に有効期限が無いため awsp 側で上限を持つ
 	authCodeOverallTimeout = 10 * time.Minute
-
-	// codeVerifierAlphabet は PKCE code_verifier に使う文字集合(RFC 7636 の unreserved 文字)
-	codeVerifierAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-	// codeVerifierLength は code_verifier の長さ
-	codeVerifierLength = 64
 )
 
 // authGrantTypes は PKCE 用クライアント登録で指定する grantTypes

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -610,7 +611,11 @@ func TestPKCE_StartAndWait_Success(t *testing.T) {
 		t.Fatalf("client 情報が想定外: id=%s secret=%s", aws.ToString(createInput.ClientId), aws.ToString(createInput.ClientSecret))
 	}
 
-	sum := sha256.Sum256([]byte(aws.ToString(createInput.CodeVerifier)))
+	codeVerifier := aws.ToString(createInput.CodeVerifier)
+	if !regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`).MatchString(codeVerifier) {
+		t.Fatalf("code_verifier が RFC 7636 の形でない: %q", codeVerifier)
+	}
+	sum := sha256.Sum256([]byte(codeVerifier))
 	wantChallenge := base64.RawURLEncoding.EncodeToString(sum[:])
 	if wantChallenge != codeChallenge {
 		t.Fatalf("code_challenge が CodeVerifier の sha256 と一致しない: got=%s want=%s", codeChallenge, wantChallenge)

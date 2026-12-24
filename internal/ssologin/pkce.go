@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
@@ -24,14 +25,9 @@ func startAuthCodeFlow(
 	tokenPath, clientID, clientSecret string,
 	registrationExpiresAt time.Time,
 ) (*Flow, error) {
-	codeVerifier, err := generateCodeVerifier()
-	if err != nil {
-		return nil, fmt.Errorf("PKCE の code_verifier 生成に失敗: %w", err)
-	}
-	state, err := newState()
-	if err != nil {
-		return nil, fmt.Errorf("state の生成に失敗: %w", err)
-	}
+	// RFC 7636 の code_verifier は 43〜128 文字 rand.Text は 26 文字以上(128 ビット以上)を返す
+	codeVerifier := rand.Text() + rand.Text()
+	state := uuid.NewV4().String()
 	callback, err := startCallbackServer(state)
 	if err != nil {
 		return nil, err
@@ -156,44 +152,9 @@ func defaultAuthorizeBaseURL(region string, dualStack bool) string {
 	return strings.TrimSuffix(endpoint.URI.String(), "/")
 }
 
-// generateCodeVerifier は PKCE の code_verifier を crypto/rand で生成する
-// [A-Za-z0-9-._~] から 64 文字 剰余バイアスを避けるため棄却法で選ぶ
-func generateCodeVerifier() (string, error) {
-	maxByte := byte(256 - (256 % len(codeVerifierAlphabet)))
-
-	result := make([]byte, 0, codeVerifierLength)
-	buf := make([]byte, codeVerifierLength)
-	for len(result) < codeVerifierLength {
-		if _, err := rand.Read(buf); err != nil {
-			return "", err
-		}
-		for _, b := range buf {
-			if b >= maxByte {
-				continue
-			}
-			result = append(result, codeVerifierAlphabet[int(b)%len(codeVerifierAlphabet)])
-			if len(result) == codeVerifierLength {
-				break
-			}
-		}
-	}
-	return string(result), nil
-}
-
 // computeCodeChallenge は PKCE の code_challenge(S256)を計算する
 // base64url でパディング("=")を含めない(Go は RawURLEncoding)
 func computeCodeChallenge(codeVerifier string) string {
 	sum := sha256.Sum256([]byte(codeVerifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
-// newState は認可 URL の state パラメータに使うランダムな UUID v4 文字列を生成する
-func newState() (string, error) {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
