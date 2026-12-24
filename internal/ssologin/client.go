@@ -66,7 +66,8 @@ func NewClient(ctx context.Context, session awsconfig.SSOSession) (*ssooidc.Clie
 
 	return ssooidc.NewFromConfig(cfg, func(o *ssooidc.Options) {
 		// 設定で選んでいなければアクセスポータルの URL に合わせる(D37)
-		if o.EndpointOptions.UseDualStackEndpoint == aws.DualStackEndpointStateUnset && session.DualStack() {
+		// endpoint_url で接続先を選んであるときに dual-stack も求めると SDK が両立しない設定として断る
+		if o.BaseEndpoint == nil && o.EndpointOptions.UseDualStackEndpoint == aws.DualStackEndpointStateUnset && session.DualStack() {
 			o.EndpointOptions.UseDualStackEndpoint = aws.DualStackEndpointStateEnabled
 		}
 	}), nil

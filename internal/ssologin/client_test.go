@@ -61,6 +61,11 @@ func TestNewClient_Endpoint(t *testing.T) {
 		{name: "環境変数で dual-stack にする", env: map[string]string{"AWS_USE_DUALSTACK_ENDPOINT": "true"}, want: dualStack},
 		{name: "環境変数で dual-stack をやめる", startURL: appAWS, env: map[string]string{"AWS_USE_DUALSTACK_ENDPOINT": "false"}, want: standard},
 		{name: "SSO の接続先を変える", env: map[string]string{"AWS_ENDPOINT_URL_SSO_OIDC": "http://127.0.0.1:1/"}, want: "http://127.0.0.1:1"},
+		{
+			name: "app.aws のポータルでも 設定で選んだ接続先をそのまま使う", startURL: appAWS,
+			settings: "services = oidc\n[services oidc]\nsso_oidc =\n  endpoint_url = " + dualStack, want: dualStack,
+		},
+		{name: "app.aws のポータルでも 環境変数で選んだ接続先をそのまま使う", startURL: appAWS, env: map[string]string{"AWS_ENDPOINT_URL_SSO_OIDC": "http://127.0.0.1:1"}, want: "http://127.0.0.1:1"},
 		{name: "全サービスの接続先は SSO には使わない", env: map[string]string{"AWS_ENDPOINT_URL": "http://127.0.0.1:1"}, want: standard},
 		{name: "AWS_PROFILE の profile が config に無い", env: map[string]string{"AWS_PROFILE": "missing"}, want: standard},
 		{

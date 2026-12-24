@@ -169,7 +169,7 @@ Even with an unexpired token, if AWS no longer accepts it when awsp checks a giv
 Authorization Code + PKCE is implemented in Go. `awsp login` starts listening on a free port on 127.0.0.1 and opens the browser.
 Click "Allow access" and the browser returns to localhost and the login completes automatically. The AWS CLI and every language's SDK use the token cache it writes as is.
 
-If the access portal URL is `*.app.aws` (an Identity Center moved to IPv6-capable dual-stack), authorization starts from the dual-stack OIDC endpoint (`oidc.<region>.api.aws`). Starting from the IPv4 endpoint makes IdPs that registered only the dual-stack ACS URL (such as Google Workspace) reject the sign-in, and the browser shows an error saying your sign-in credentials could not be verified. When the URL cannot decide it, set `AWS_USE_DUALSTACK_ENDPOINT=true` / `false`.
+If the access portal URL is `*.app.aws` (an Identity Center moved to IPv6-capable dual-stack), authorization starts from the dual-stack OIDC endpoint (`oidc.<region>.api.aws`). Starting from the IPv4 endpoint makes IdPs that registered only the dual-stack ACS URL (such as Google Workspace) reject the sign-in, and the browser shows an error saying your sign-in credentials could not be verified. When the URL cannot decide it, set `AWS_USE_DUALSTACK_ENDPOINT=true` / `false`. An `endpoint_url` set for `sso_oidc` in the AWS config is used as is.
 
 ## JSON output
 
