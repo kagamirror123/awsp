@@ -19,7 +19,7 @@ func setAWSConfig(t *testing.T, settings string) {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "config")
-	if err := os.WriteFile(path, []byte("[profile dev]\n"+settings+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("[sso-session corp]\nsso_region = us-west-2\n[profile dev]\n"+settings+"\n"), 0o600); err != nil {
 		t.Fatalf("config 作成に失敗: %v", err)
 	}
 	t.Setenv("AWS_CONFIG_FILE", path)
@@ -49,8 +49,10 @@ func TestNewClient_Endpoint(t *testing.T) {
 		startURL string
 		region   string
 		settings string
-		env      map[string]string
-		want     string
+		// unused は どの profile も使わないセッション
+		unused bool
+		env    map[string]string
+		want   string
 	}{
 		{name: "既定", want: standard},
 		{name: "中国リージョン", region: "cn-north-1", want: "https://oidc.cn-north-1.amazonaws.com.cn"},
@@ -61,6 +63,10 @@ func TestNewClient_Endpoint(t *testing.T) {
 		{name: "SSO の接続先を変える", env: map[string]string{"AWS_ENDPOINT_URL_SSO_OIDC": "http://127.0.0.1:1/"}, want: "http://127.0.0.1:1"},
 		{name: "全サービスの接続先は SSO には使わない", env: map[string]string{"AWS_ENDPOINT_URL": "http://127.0.0.1:1"}, want: standard},
 		{name: "AWS_PROFILE の profile が config に無い", env: map[string]string{"AWS_PROFILE": "missing"}, want: standard},
+		{
+			name: "どの profile も使わず AWS_PROFILE の profile も無ければ環境変数に従う", unused: true,
+			env: map[string]string{"AWS_PROFILE": "missing", "AWS_USE_DUALSTACK_ENDPOINT": "true"}, want: dualStack,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setAWSConfig(t, tc.settings)
@@ -68,7 +74,9 @@ func TestNewClient_Endpoint(t *testing.T) {
 				t.Setenv(key, value)
 			}
 			session := testSession()
-			session.Profile = "dev"
+			if !tc.unused {
+				session.Profile = "dev"
+			}
 			if tc.startURL != "" {
 				session.StartURL = tc.startURL
 			}
@@ -88,7 +96,17 @@ func TestNewClient_Endpoint(t *testing.T) {
 	}
 }
 
-// 通信を検査するプロキシが証明書を差し替える環境でも ca_bundle を設定してあればログインできる
+// 設定を読んだ profile は awsp が選ぶことがあるので 読めなければ名前を伝える
+func TestNewClient_BrokenProfileIsNamed(t *testing.T) {
+	setAWSConfig(t, "role_arn = arn:aws:iam::111122223333:role/x\nsource_profile = missing")
+	session := testSession()
+	session.Profile = "dev"
+	if _, err := NewClient(t.Context(), session); err == nil || !strings.Contains(err.Error(), `profile "dev"`) {
+		t.Fatalf("壊れた profile の名前が分からない: %v", err)
+	}
+}
+
+// 通信を検査するプロキシが証明書を差し替える環境でも CA を設定してあればログインできる
 func TestNewClient_UsesCABundle(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"clientId":"client-id","clientSecret":"client-secret"}`))
@@ -100,10 +118,13 @@ func TestNewClient_UsesCABundle(t *testing.T) {
 		t.Fatalf("証明書を書けません: %v", err)
 	}
 
-	register := func(settings string) (string, error) {
+	register := func(profile, settings string, env map[string]string) (string, error) {
 		setAWSConfig(t, settings)
 		t.Setenv("AWS_ENDPOINT_URL_SSO_OIDC", server.URL)
-		client, err := NewClient(t.Context(), awsconfig.SSOSession{Name: "corp", Region: "us-west-2", Profile: "dev"})
+		for key, value := range env {
+			t.Setenv(key, value)
+		}
+		client, err := NewClient(t.Context(), awsconfig.SSOSession{Name: "corp", Region: "us-west-2", Profile: profile})
 		if err != nil {
 			t.Fatalf("NewClient が失敗: %v", err)
 		}
@@ -116,10 +137,15 @@ func TestNewClient_UsesCABundle(t *testing.T) {
 		return aws.ToString(output.ClientId), nil
 	}
 
-	if _, err := register(""); err == nil || !strings.Contains(err.Error(), "certificate") {
+	if _, err := register("dev", "", nil); err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("知らない証明書を受け入れた: %v", err)
 	}
-	if id, err := register("ca_bundle = " + bundle); err != nil || id != "client-id" {
+	if id, err := register("dev", "ca_bundle = "+bundle, nil); err != nil || id != "client-id" {
 		t.Fatalf("ca_bundle が効いていない: id=%s err=%v", id, err)
+	}
+	// どの profile も使わず AWS_PROFILE の profile も無いセッション
+	env := map[string]string{"AWS_PROFILE": "missing", "AWS_CA_BUNDLE": bundle}
+	if id, err := register("", "", env); err != nil || id != "client-id" {
+		t.Fatalf("AWS_CA_BUNDLE が効いていない: id=%s err=%v", id, err)
 	}
 }

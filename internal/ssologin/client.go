@@ -1,8 +1,11 @@
 package ssologin
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -37,15 +40,25 @@ type OIDCClient interface {
 // CA(ca_bundle)・プロキシ・接続先・FIPS・再試行は ログイン後に SDK が使うのと同じ設定
 // (環境変数と session を使う profile)に従う
 func NewClient(ctx context.Context, session awsconfig.SSOSession) (*ssooidc.Client, error) {
-	cfg, err := config.LoadDefaultConfig(ctx,
-		// AWS_PROFILE の profile は この config に無いことがある
-		config.WithSharedConfigProfile(session.Profile),
-		config.WithRegion(session.Region),
-		// ログインの API は認証情報を使わないので解決させない
-		config.WithCredentialsProvider(aws.AnonymousCredentials{}),
-	)
+	load := func(profile string) (aws.Config, error) {
+		return config.LoadDefaultConfig(ctx,
+			config.WithSharedConfigProfile(profile),
+			config.WithRegion(session.Region),
+			// ログインの API は認証情報を使わないので解決させない
+			config.WithCredentialsProvider(aws.AnonymousCredentials{}),
+		)
+	}
+	// AWS_PROFILE の profile は この config に無いことがあるので session を使う profile を読ませる
+	cfg, err := load(session.Profile)
+	// どの profile も使わない session では SDK が AWS_PROFILE の設定を読む
+	// 消えた profile を指していてもログインには要らないので 環境変数だけに従う
+	// SDK に AWS_PROFILE を無視させる指定は無く 接続の設定を持たない [sso-session X] を profile として読ませる
+	if _, missing := errors.AsType[config.SharedConfigProfileNotExistError](err); missing && session.Profile == "" {
+		cfg, err = load("sso-session " + session.Name)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("AWS SDK 設定の読み込みに失敗: %w", err)
+		// セッションだけを指定したログインでは どの profile の設定を読んだのかが利用者に分からない
+		return nil, fmt.Errorf("AWS SDK 設定の読み込みに失敗(profile %q): %w", cmp.Or(session.Profile, os.Getenv("AWS_PROFILE")), err)
 	}
 	// AWS_ENDPOINT_URL(LocalStack など)は SDK が SSO のトークンを更新するときと同じく使わない
 	// SSO の接続先を変えるのは AWS_ENDPOINT_URL_SSO_OIDC だけ
