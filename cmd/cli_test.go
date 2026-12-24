@@ -500,18 +500,22 @@ func TestCLI_InitSwitchesParentShell(t *testing.T) {
 awsp dev >/dev/null; echo "$AWS_PROFILE ${AWS_ACCESS_KEY_ID-unset}"
 awsp "$ODD" --no-login >/dev/null; echo "$AWS_PROFILE"
 awsp missing 2>/dev/null; echo "$? $AWS_PROFILE"
+awsp dev --help >/dev/null; echo "$? $AWS_PROFILE"
 awsp __complete de; awsp help >/dev/null; echo "$? $AWS_PROFILE"
+awsp --no-login dev >/dev/null; echo "$AWS_PROFILE"
 awsp '(unset)' >/dev/null; echo "${AWS_PROFILE-unset}"
 `
 	fish := `awsp init %[1]s | source
 awsp dev >/dev/null; echo $AWS_PROFILE (set -q AWS_ACCESS_KEY_ID; or echo unset)
 awsp $ODD --no-login >/dev/null; echo $AWS_PROFILE
 awsp missing 2>/dev/null; echo $status $AWS_PROFILE
+awsp dev --help >/dev/null; echo $status $AWS_PROFILE
 awsp __complete de; awsp help >/dev/null; echo $status $AWS_PROFILE
+awsp --no-login dev >/dev/null; echo $AWS_PROFILE
 awsp '(unset)' >/dev/null; set -q AWS_PROFILE; or echo unset
 `
 	want := strings.Join([]string{
-		"dev unset", oddProfile, "1 " + oddProfile, "dev", ":4", "0 " + oddProfile, "unset", "",
+		"dev unset", oddProfile, "1 " + oddProfile, "0 " + oddProfile, "dev", ":4", "0 " + oddProfile, "dev", "unset", "",
 	}, "\n")
 
 	for shell, script := range map[string]string{"bash": posix, "zsh": posix, "fish": fish} {

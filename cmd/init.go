@@ -64,12 +64,13 @@ func passthroughSubcommands(root *cobra.Command) []string {
 }
 
 // renderPosixInitScript は親シェルへ反映するための bash / zsh 共通の関数を生成する(D24)
+// 切り替えと一緒に使うフラグは --no-login だけ ほかは --help のように標準出力へ人が読む文を出すので eval しない
 func renderPosixInitScript(shell, binary string, subcommands []string) string {
 	return fmt.Sprintf(`# awsp %[2]s integration
 awsp() {
   local _arg
   for _arg in "$@"; do
-    if [[ "$_arg" == "--shell" || "$_arg" == --shell=* ]]; then
+    if [[ "$_arg" == -* && "$_arg" != "--no-login" ]]; then
       %[1]s "$@"
       return $?
     fi
@@ -81,11 +82,6 @@ awsp() {
       return $?
       ;;
   esac
-
-  if [[ "$1" == -* ]]; then
-    %[1]s "$@"
-    return $?
-  fi
 
   local _awsp_exports
   _awsp_exports="$(%[1]s "$@" --shell)"
@@ -111,7 +107,7 @@ func renderFishInitScript(binary string, subcommands []string) string {
 	return fmt.Sprintf(`# awsp fish integration
 function awsp --description 'AWS profile switcher'
     for _arg in $argv
-        if string match -q -r -- '^--shell(=.*)?$' "$_arg"
+        if string match -q -- '-*' "$_arg"; and test "$_arg" != --no-login
             %[1]s $argv
             return $status
         end
@@ -121,11 +117,6 @@ function awsp --description 'AWS profile switcher'
         case %[2]s
             %[1]s $argv
             return $status
-    end
-
-    if string match -q -- '-*' "$argv[1]"
-        %[1]s $argv
-        return $status
     end
 
     set -l _awsp_exports (%[1]s $argv --shell=fish)
