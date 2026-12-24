@@ -180,6 +180,10 @@ func (e *cliEnv) run(t *testing.T, extraEnv []string, args ...string) cliResult 
 	if output := result.stdout + result.stderr; strings.Contains(output, fakeToken) || strings.Contains(output, fakeSecret) {
 		t.Errorf("トークンか秘密の値が出力に載った: %s", output)
 	}
+	// 案内や進捗が標準出力に混ざると 読む側が JSON として読めない
+	if slices.Contains(args, "--json") && result.code == 0 && !json.Valid(stdout.Bytes()) {
+		t.Errorf("%v の標準出力が JSON ではない: %s", args, result.stdout)
+	}
 	return result
 }
 

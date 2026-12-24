@@ -1,12 +1,9 @@
 package cmd
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"time"
-
-	"github.com/kagamirror123/awsp/internal/awsconfig"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
 	"github.com/kagamirror123/awsp/internal/awsp"
@@ -14,14 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type loginRunner func(context.Context, awsconfig.SSOSession, string, awsp.LoginDeps, awsp.LoginOptions) (awsp.LoginResult, error)
-
 func newLoginCmd() *cobra.Command {
-	return newLoginCmdWithRunner(awsp.Login)
-}
-
-// newLoginCmdWithRunner はコマンドの出力契約をネットワークなしで検証するため実行処理を注入する。
-func newLoginCmdWithRunner(runLogin loginRunner) *cobra.Command {
 	var ssoSessionName string
 	var timeout time.Duration
 	var noBrowser bool
@@ -61,7 +51,7 @@ func newLoginCmdWithRunner(runLogin loginRunner) *cobra.Command {
 				output = ui.NewWriter(cmd.ErrOrStderr())
 			}
 
-			result, err := runLogin(cmd.Context(), session, profile, awsp.LoginDeps{
+			result, err := awsp.Login(cmd.Context(), session, profile, awsp.LoginDeps{
 				AWS: awscli.NewClient(),
 			}, awsp.LoginOptions{
 				Timeout:       timeout,
