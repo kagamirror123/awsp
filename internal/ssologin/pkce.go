@@ -91,9 +91,6 @@ func (f *Flow) waitAuthCode(ctx context.Context) (Result, error) {
 		if result.err != nil {
 			return Result{}, result.err
 		}
-		if result.state != f.state {
-			return Result{}, errors.New("state が一致しません: 'awsp login' をやり直してください")
-		}
 		return f.exchangeAuthCode(ctx, result.code)
 
 	case <-ctx.Done():
