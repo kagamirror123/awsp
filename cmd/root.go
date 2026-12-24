@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"image/color"
 	"io"
-	"log/slog"
 	"os"
 	"strings"
 
@@ -24,7 +23,6 @@ import (
 )
 
 type rootOptions struct {
-	verbose bool
 	// shell は --shell の値 空なら人間向け表示 値なしの --shell は posix(D24)
 	shell     string
 	noLogin   bool
@@ -169,10 +167,6 @@ func newRootCmd() *cobra.Command {
 				return err
 			}
 
-			logger := newLogger(opts.verbose, cmd.ErrOrStderr())
-
-			profileStore := newProfileStore()
-
 			var profileArg string
 			if len(args) == 1 {
 				profileArg = args[0]
@@ -203,8 +197,7 @@ func newRootCmd() *cobra.Command {
 			awsClient := awscli.NewClient()
 
 			runner := awsp.NewRunner(awsp.RunnerOptions{
-				Logger:   logger,
-				Profiles: profileStoreAdapter{store: profileStore},
+				Profiles: profileStoreAdapter{store: newProfileStore()},
 				Selector: selector,
 				AWS:      awsClient,
 				Login:    newLoginFunc(awsClient, loginOutput),
@@ -229,7 +222,6 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVarP(&opts.verbose, "verbose", "v", false, "詳細ログを表示")
 	cmd.Flags().StringVar(
 		&opts.shell,
 		"shell",
@@ -368,18 +360,4 @@ func ensureKnownProfile(ctx context.Context, profile string, source string) (aws
 
 func isStdinTTY() bool {
 	return isatty.IsTerminal(os.Stdin.Fd())
-}
-
-func newLogger(verbose bool, writer io.Writer) *slog.Logger {
-	level := slog.LevelInfo
-	if verbose {
-		level = slog.LevelDebug
-	}
-
-	handler := slog.NewTextHandler(writer, &slog.HandlerOptions{
-		AddSource: verbose,
-		Level:     level,
-	})
-
-	return slog.New(handler)
 }

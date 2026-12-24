@@ -200,7 +200,6 @@ $ awsp status --json
 | `--login-only` | Check the login state without changing the profile |
 | `--no-login` | Skip the caller identity check and login, and only apply the switch |
 | `--shell[=posix\|fish]` | Output mode the `awsp init` function uses internally. With no value it prints posix (export / unset for bash / zsh); fish prints `set -gx` / `set -e` |
-| `-v, --verbose` | Verbose logs |
 
 ## Terminal and output
 

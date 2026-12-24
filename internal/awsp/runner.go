@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"slices"
 	"strings"
 
@@ -34,7 +33,6 @@ type LoginFunc func(ctx context.Context, session awsconfig.SSOSession, profile s
 
 // RunnerOptions は Runner 初期化時の依存をまとめる
 type RunnerOptions struct {
-	Logger   *slog.Logger
 	Profiles ProfileStore
 	Selector Selector
 	AWS      AWSIdentityClient
@@ -45,7 +43,6 @@ type RunnerOptions struct {
 
 // Runner は awsp のユースケースを実行する
 type Runner struct {
-	logger   *slog.Logger
 	profiles ProfileStore
 	selector Selector
 	aws      AWSIdentityClient
@@ -97,7 +94,6 @@ func (o RunOptions) shellMode() bool {
 // NewRunner は依存を束ねて Runner を作る
 func NewRunner(options RunnerOptions) *Runner {
 	return &Runner{
-		logger:   options.Logger,
 		profiles: options.Profiles,
 		selector: options.Selector,
 		aws:      options.AWS,
