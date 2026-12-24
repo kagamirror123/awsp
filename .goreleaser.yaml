@@ -16,6 +16,13 @@ builds:
     main: ./main.go
     env:
       - CGO_ENABLED=0
+    # 同じコミットからは同じバイナリができるように ビルドした場所と時刻を入れない(D44)
+    # ldflags は GoReleaser の既定から date だけをコミットの日時に変えたもの
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
     # Windows はビルド対象外(D25): ブラウザ自動起動とシェル連携が無く 検証環境も無い
     goos:
       - darwin
