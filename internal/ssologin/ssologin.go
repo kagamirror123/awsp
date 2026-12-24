@@ -166,6 +166,11 @@ func describeTokenError(err error) (message string, ok bool) {
 	return "", false
 }
 
+// waitStoppedError は承認されないまま ctx が終わったときのエラー
+func waitStoppedError(err error) error {
+	return fmt.Errorf("承認を待つ上限を過ぎました: 'awsp login' をやり直してください: %w", err)
+}
+
 // registerClient は OIDC クライアントを毎回新規登録する(device / PKCE 共通の入口)
 //
 // 既存トークンファイルの clientId / clientSecret を再利用しないのは意図的
@@ -206,7 +211,7 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("ログイン待ちがタイムアウトしました: %w", ctx.Err())
+		return waitStoppedError(ctx.Err())
 	case <-timer.C:
 		return nil
 	}

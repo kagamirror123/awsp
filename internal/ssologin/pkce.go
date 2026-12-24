@@ -86,7 +86,7 @@ func (f *Flow) waitAuthCode(ctx context.Context) (Result, error) {
 		return f.exchangeAuthCode(ctx, result.code)
 
 	case <-ctx.Done():
-		return Result{}, fmt.Errorf("ログイン待ちがタイムアウトしました: %w", ctx.Err())
+		return Result{}, waitStoppedError(ctx.Err())
 
 	case <-deadline:
 		return Result{}, errors.New("認可の待ち上限(10分)を超えました: 'awsp login' をやり直してください")

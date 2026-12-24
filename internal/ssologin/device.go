@@ -71,7 +71,7 @@ func (f *Flow) waitDeviceCode(ctx context.Context) (Result, error) {
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return Result{}, fmt.Errorf("ログイン待ちがタイムアウトしました: %w", err)
+			return Result{}, waitStoppedError(err)
 		}
 		if time.Now().After(f.ExpiresAt) {
 			return Result{}, errors.New("認可コードの有効期限が切れました: 'awsp login' をやり直してください")

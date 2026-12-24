@@ -323,6 +323,10 @@ func TestCLI_SSOSession(t *testing.T) {
 			wantCode: 1, wantStderr: "SSO セッションは有効ですが、caller identity の取得に失敗", wantCalls: []string{"GetRoleCredentials(Dev)"},
 		},
 		{
+			name: "承認しないまま上限を過ぎたらやり直しを案内する", args: []string{"login", "--no-browser", "--timeout", "2s"},
+			wantCode: 1, wantStderr: "'awsp login' をやり直してください", wantCalls: []string{"RegisterClient"},
+		},
+		{
 			name: "whoami はログインせずに案内する", args: []string{"whoami", "admin"},
 			wantCode: 1, wantStderr: "'awsp login admin'",
 		},
