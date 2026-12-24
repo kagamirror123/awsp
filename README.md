@@ -6,7 +6,7 @@ Switch AWS profiles in your shell and see which account and role you’re using.
 
 ## Install
 
-On macOS, install with Homebrew. For Linux or a standalone binary, download a [release](https://github.com/kagamirror123/awsp/releases/latest) and put `awsp` on your `PATH`.
+On macOS or Linux, install with Homebrew. For a standalone binary, download a [release](https://github.com/kagamirror123/awsp/releases/latest) and put `awsp` on your `PATH`.
 
 ```sh
 brew install --cask kagamirror123/tap/awsp

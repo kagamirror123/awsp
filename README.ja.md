@@ -6,8 +6,8 @@
 
 ## インストール
 
-macOS では Homebrew でインストールできます。
-Linux や Homebrew を使わない環境では、[リリース](https://github.com/kagamirror123/awsp/releases/latest)から実行ファイルをダウンロードし、`PATH` の通った場所に `awsp` として置きます。
+macOS と Linux では Homebrew でインストールできます。
+Homebrew を使わない環境では、[リリース](https://github.com/kagamirror123/awsp/releases/latest)から実行ファイルをダウンロードし、`PATH` の通った場所に `awsp` として置きます。
 
 ```sh
 brew install --cask kagamirror123/tap/awsp
