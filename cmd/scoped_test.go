@@ -17,7 +17,7 @@ func TestScopedEnv(t *testing.T) {
 
 	t.Run("profile と前の認証情報を取り除き 絞った認証情報とリージョンを入れる", func(t *testing.T) {
 		env := scopedEnv([]string{
-			"PATH=/bin", "AWS_PROFILE=prod", "AWS_ACCESS_KEY_ID=OLD", "AWS_SESSION_TOKEN=OLD",
+			"PATH=/bin", "AWS_PROFILE=prod", "AWS_ACCESS_KEY_ID=OLD", "AWS_SESSION_TOKEN=OLD", "AWS_BEARER_TOKEN_BEDROCK=OLD",
 			"AWS_CONFIG_FILE=/tmp/config",
 		}, creds)
 		for _, want := range []string{

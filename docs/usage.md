@@ -115,7 +115,7 @@ You provide the policies yourself. If `~/.config/awsp/policies/always.json` exis
 
 awsp replaces itself with the command, so the exit code is the command's own, and Ctrl+C and SIGTERM reach it directly.
 
-`AWS_PROFILE` and the source credentials are removed from the command's environment. If the command passes `--profile` explicitly, the scoped credentials are not used. Issued credentials cannot be revoked individually; they end at their expiry or when the source session ends. Profiles that use an IAM user's long-term keys are not supported.
+`AWS_PROFILE`, the source credentials, and a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`) are removed from the command's environment. If the command passes `--profile` explicitly, the scoped credentials are not used. Issued credentials cannot be revoked individually; they end at their expiry or when the source session ends. Profiles that use an IAM user's long-term keys are not supported.
 
 ## Auth state and login
 

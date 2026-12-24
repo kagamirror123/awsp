@@ -26,6 +26,8 @@ var scopedCredentialEnv = []string{
 	"AWS_PROFILE", "AWS_DEFAULT_PROFILE",
 	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN",
 	"AWS_CREDENTIAL_EXPIRATION",
+	// Bedrock の API キー Bedrock だけはアクセスキーより先に使われる
+	"AWS_BEARER_TOKEN_BEDROCK",
 }
 
 func newScopedCmd() *cobra.Command {
