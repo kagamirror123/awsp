@@ -205,8 +205,13 @@ func Login(ctx context.Context, session awsconfig.SSOSession, profile string, de
 		state = eval.State
 		if err == nil && state != ssocache.StateOK && eval.AutoRefresh {
 			// 期限切れでも refreshToken が効けば ブラウザを開かずに取り直す(D36)
-			if refreshed, ok := refreshAccessToken(waitCtx, newClient(session.Region), tokenPath); ok {
+			refreshed, refreshErr := refreshAccessToken(waitCtx, newClient(session.Region), tokenPath)
+			switch {
+			case refreshErr == nil:
 				meta, state, eval.ExpiresAt = refreshed, ssocache.StateOK, refreshed.ExpiresAt
+			case !awscli.IsAuthRelatedError(refreshErr):
+				// 通信の失敗や AWS 側の障害はログインし直しても直らない
+				return LoginResult{}, fmt.Errorf("SSO トークンの更新に失敗: %w", refreshErr)
 			}
 		}
 		before = meta
@@ -322,18 +327,13 @@ func dualStackState(session awsconfig.SSOSession, lookupEnv func(string) (string
 
 // refreshAccessToken は期限切れのアクセストークンを refreshToken で取り直す(D36)
 // SDK / CLI が使うときと同じ更新(ssocreds.SSOTokenProvider)なので キャッシュも同じ形で書き戻る
-// 更新できなければ false を返し 呼び出し側はブラウザでのログインに進む
-func refreshAccessToken(ctx context.Context, client ssologin.OIDCClient, tokenPath string) (ssocache.TokenMeta, bool) {
+func refreshAccessToken(ctx context.Context, client ssologin.OIDCClient, tokenPath string) (ssocache.TokenMeta, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
 	if _, err := ssocreds.NewSSOTokenProvider(client, tokenPath).RetrieveBearerToken(ctx); err != nil {
-		return ssocache.TokenMeta{}, false
+		return ssocache.TokenMeta{}, err
 	}
-	meta, err := ssocache.ReadTokenMeta(tokenPath)
-	if err != nil || !meta.ExpiresAt.After(time.Now()) {
-		return ssocache.TokenMeta{}, false
-	}
-	return meta, true
+	return ssocache.ReadTokenMeta(tokenPath)
 }
 
 func finishLogin(

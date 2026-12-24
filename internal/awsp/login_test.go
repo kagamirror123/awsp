@@ -2,6 +2,7 @@ package awsp
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -225,9 +226,11 @@ func TestLogin_RefreshesBeforeOpeningBrowser(t *testing.T) {
 		name        string
 		refreshErr  error
 		wantBrowser bool
+		wantErr     string
 	}{
 		{name: "更新できればブラウザを開かない"},
-		{name: "更新できなければブラウザを開く", refreshErr: &ssooidctypes.InvalidGrantException{}, wantBrowser: true},
+		{name: "更新を断られたらブラウザを開く", refreshErr: &ssooidctypes.InvalidGrantException{}, wantBrowser: true, wantErr: "タイムアウト"},
+		{name: "通信の失敗ではブラウザを開かない", refreshErr: errors.New("dial tcp: i/o timeout"), wantErr: "SSO トークンの更新に失敗"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -245,7 +248,13 @@ func TestLogin_RefreshesBeforeOpeningBrowser(t *testing.T) {
 			if opened != tc.wantBrowser {
 				t.Fatalf("opened=%v err=%v", opened, err)
 			}
-			if !tc.wantBrowser && (err != nil || result.Status != "ok" || result.ExpiresAt == nil || !result.ExpiresAt.After(time.Now())) {
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err=%v want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || result.Status != "ok" || result.ExpiresAt == nil || !result.ExpiresAt.After(time.Now()) {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
 		})
