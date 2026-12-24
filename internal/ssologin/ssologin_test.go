@@ -449,6 +449,26 @@ func callbackRedirectURI(t *testing.T, flow *Flow) string {
 	return redirectURI
 }
 
+// getCallback は ブラウザの代わりにコールバックへ GET し 状態コードと画面を返す
+func getCallback(t *testing.T, flow *Flow, query string) (status int, body string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, callbackRedirectURI(t, flow)+query, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("コールバックへの GET に失敗: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	page, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("画面を読み切れない: %v", err)
+	}
+	return resp.StatusCode, string(page)
+}
+
 // TestPKCE_RegisterClientAndAuthorizationURL は PKCE の RegisterClient 入力と
 // AuthorizationURL のクエリが仕様(aws CLI の SSOTokenFetcherAuth)どおりであることを検証する
 func TestPKCE_RegisterClientAndAuthorizationURL(t *testing.T) {
@@ -559,17 +579,8 @@ func TestPKCE_StartAndWait_Success(t *testing.T) {
 	codeChallenge := parsed.Query().Get("code_challenge")
 	redirectURI := callbackRedirectURI(t, flow)
 
-	//nolint:gosec // テスト用のローカルコールバックへの GET(固定 127.0.0.1)
-	resp, err := http.Get(redirectURI + "?code=abc&state=" + url.QueryEscape(state))
-	if err != nil {
-		t.Fatalf("コールバックへの GET に失敗: %v", err)
-	}
-	body, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(body), "承認を受け付けました") || strings.Contains(string(body), "認証が完了しました") {
+	_, body := getCallback(t, flow, "?code=abc&state="+url.QueryEscape(state))
+	if !strings.Contains(body, "承認を受け付けました") || strings.Contains(body, "認証が完了しました") {
 		t.Fatal("トークン交換前の表示が完了を断言しています")
 	}
 
@@ -607,37 +618,34 @@ func TestPKCE_StartAndWait_Success(t *testing.T) {
 	assertTokenFileWritten(t, tokenPath, session, true)
 }
 
-// TestPKCE_StateMismatchFails は state 不一致で失敗し CreateToken が呼ばれないことを確認する
-func TestPKCE_StateMismatchFails(t *testing.T) {
+// TestPKCE_IgnoresOtherResponses は 待っているログインの応答ではない要求が来ても
+// 断るだけで待ち続け そのあとの本物の応答で成功することを確認する
+func TestPKCE_IgnoresOtherResponses(t *testing.T) {
 	t.Parallel()
 
-	cacheDir := t.TempDir()
-	session := testSession()
-	client := &fakeOIDCClient{registerOutput: registerOutput()}
-
-	flow := startPKCEFlow(t, client, cacheDir, session)
-	redirectURI := callbackRedirectURI(t, flow)
-
-	//nolint:gosec // テスト用のローカルコールバックへの GET(固定 127.0.0.1)
-	resp, err := http.Get(redirectURI + "?code=abc&state=wrong-state")
-	if err != nil {
-		t.Fatalf("コールバックへの GET に失敗: %v", err)
+	client := &fakeOIDCClient{
+		registerOutput: registerOutput(),
+		createResponses: []createTokenResponse{
+			{output: &ssooidc.CreateTokenOutput{AccessToken: strPtr("access-token"), ExpiresIn: 3600}},
+		},
 	}
-	body, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil {
-		t.Fatal(err)
+	flow := startPKCEFlow(t, client, t.TempDir(), testSession())
+
+	for _, query := range []string{"?code=old&state=wrong-state", "?error=access_denied&state=wrong-state", "?code=old", ""} {
+		status, body := getCallback(t, flow, query)
+		if status != http.StatusBadRequest || strings.Contains(body, "承認を受け付けました") {
+			t.Fatalf("%q を受け付けた: status=%d", query, status)
+		}
 	}
-	if resp.StatusCode != http.StatusBadRequest || strings.Contains(string(body), "承認を受け付けました") {
-		t.Fatalf("state 不一致で成功を表示しました: status=%d", resp.StatusCode)
+	if status, _ := getCallback(t, flow, "?code=abc&state="+url.QueryEscape(flow.state)); status != http.StatusOK {
+		t.Fatalf("本物の応答を断った: status=%d", status)
 	}
 
-	_, err = flow.Wait(context.Background())
-	if err == nil {
-		t.Fatal("state 不一致なのにエラーにならなかった")
+	if _, err := flow.Wait(t.Context()); err != nil {
+		t.Fatalf("Wait が失敗: %v", err)
 	}
-	if client.createCalls != 0 {
-		t.Fatalf("state 不一致なのに CreateToken が呼ばれた: %d", client.createCalls)
+	if len(client.createInputs) != 1 || strVal(client.createInputs[0].Code) != "abc" {
+		t.Fatalf("本物の応答の code で交換していない: %+v", client.createInputs)
 	}
 }
 
@@ -650,16 +658,10 @@ func TestPKCE_ErrorParamFails(t *testing.T) {
 	client := &fakeOIDCClient{registerOutput: registerOutput()}
 
 	flow := startPKCEFlow(t, client, cacheDir, session)
-	redirectURI := callbackRedirectURI(t, flow)
 
-	//nolint:gosec // テスト用のローカルコールバックへの GET(固定 127.0.0.1)
-	resp, err := http.Get(redirectURI + "?error=access_denied&state=" + url.QueryEscape(flow.state))
-	if err != nil {
-		t.Fatalf("コールバックへの GET に失敗: %v", err)
-	}
-	_ = resp.Body.Close()
+	getCallback(t, flow, "?error=access_denied&state="+url.QueryEscape(flow.state))
 
-	_, err = flow.Wait(context.Background())
+	_, err := flow.Wait(context.Background())
 	if err == nil {
 		t.Fatal("error クエリがあるのにエラーにならなかった")
 	}

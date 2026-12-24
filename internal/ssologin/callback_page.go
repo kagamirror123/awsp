@@ -150,13 +150,13 @@ func failureCallbackPage() string {
 	)
 }
 
-// unexpectedCallbackPage は code も error も無いリクエストへの画面
+// unexpectedCallbackPage は 待っているログインへの応答ではないリクエストへの画面
 func unexpectedCallbackPage() string {
 	return callbackPage(
 		callbackAccentNeutral,
 		callbackIconAlert,
 		"想定外のリクエストです",
-		"認可コードの無いリクエストが届きました。",
+		"いま待っているログインへの応答ではありません。ターミナルの表示を確認してください。",
 		"",
 	)
 }

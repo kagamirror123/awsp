@@ -1,7 +1,6 @@
 package ssologin
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -66,22 +65,20 @@ func (c *callbackServer) redirectURIWithPort() string {
 }
 
 // handle は OAuth コールバックを処理する
-// error クエリがあれば失敗 code と state があれば取り込む それ以外(favicon 等)は無視する
+// state が違う要求(前のログインで開いた画面の読み直しなど)は断るだけにして 本物の応答を待ち続ける
 func (c *callbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	code, authErr := query.Get("code"), query.Get("error")
 
 	switch {
-	case (query.Get("code") != "" || query.Get("error") != "") && query.Get("state") != c.expectedState:
-		writeCallbackPage(w, http.StatusBadRequest, failureCallbackPage())
-		c.send(callbackResult{err: errors.New("認可応答の state が一致しません。再度ログインしてください")})
-	case query.Get("error") != "":
-		writeCallbackPage(w, http.StatusBadRequest, failureCallbackPage())
-		c.send(callbackResult{err: fmt.Errorf("認可が拒否されました: %s", query.Get("error"))})
-	case query.Get("code") != "":
-		writeCallbackPage(w, http.StatusOK, successCallbackPage())
-		c.send(callbackResult{code: query.Get("code")})
-	default:
+	case code == "" && authErr == "", query.Get("state") != c.expectedState:
 		writeCallbackPage(w, http.StatusBadRequest, unexpectedCallbackPage())
+	case authErr != "":
+		writeCallbackPage(w, http.StatusBadRequest, failureCallbackPage())
+		c.send(callbackResult{err: fmt.Errorf("認可が拒否されました: %s", authErr)})
+	default:
+		writeCallbackPage(w, http.StatusOK, successCallbackPage())
+		c.send(callbackResult{code: code})
 	}
 }
 
