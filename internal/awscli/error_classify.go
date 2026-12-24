@@ -18,8 +18,10 @@ func IsAuthRelatedError(err error) bool {
 	var apiErr smithy.APIError
 
 	// 期限切れで更新もできない Err は更新に失敗した理由で refreshToken が無ければ nil
+	// 呼びすぎ(SlowDownException)も SDK は呼ぶ側の誤りに数えるが 待てば直る
 	if expired, ok := errors.AsType[*ssocreds.TokenExpiredError](err); ok {
-		return expired.Err == nil || errors.As(expired.Err, &apiErr) && apiErr.ErrorFault() == smithy.FaultClient
+		return expired.Err == nil || errors.As(expired.Err, &apiErr) &&
+			apiErr.ErrorFault() == smithy.FaultClient && apiErr.ErrorCode() != "SlowDownException"
 	}
 
 	// 期限内のトークンを AWS が無効にしている(SSO の API の 401)

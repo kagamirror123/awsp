@@ -54,6 +54,7 @@ func TestIsAuthRelatedError_FromSDK(t *testing.T) {
 		{name: "期限切れで refreshToken が無い", expiresAt: expired, want: true},
 		{name: "更新を拒否された", expiresAt: expired, fields: refreshable, status: http.StatusBadRequest, body: `{"__type":"InvalidGrantException","error":"invalid_grant"}`, want: true},
 		{name: "クライアント登録が切れた", expiresAt: expired, fields: refreshable, status: http.StatusUnauthorized, body: `{"__type":"InvalidClientException","error":"invalid_client"}`, want: true},
+		{name: "更新を呼びすぎだと断られた", expiresAt: expired, fields: refreshable, status: http.StatusBadRequest, body: `{"__type":"SlowDownException","error":"slow_down"}`},
 		{name: "更新が AWS 側の障害で失敗した", expiresAt: expired, fields: refreshable, status: http.StatusInternalServerError, body: `{"__type":"InternalServerException"}`},
 		{name: "更新の通信が切れた", expiresAt: expired, fields: refreshable, offline: true},
 		{name: "期限内のトークンを無効にされた", expiresAt: valid, status: http.StatusUnauthorized, body: `{"__type":"UnauthorizedException","message":"Session token not found or invalid"}`, want: true},
