@@ -116,7 +116,11 @@ func Start(ctx context.Context, session awsconfig.SSOSession, opts Options) (*Fl
 		return nil, errors.New("ssologin: Options.Client が未設定です")
 	}
 	if session.StartURL == "" {
-		return nil, fmt.Errorf("sso_start_url がありません: AWS config の [sso-session %s] に書いてください", session.Name)
+		return nil, fmt.Errorf("sso_start_url がありません: AWS config の %s に書いてください", session.Section())
+	}
+	// 無いまま進めると profile の region へ登録し 承認してもらったあとで SDK が sso_region を求めて失敗する
+	if session.Region == "" {
+		return nil, fmt.Errorf("sso_region がありません: AWS config の %s に書いてください", session.Section())
 	}
 
 	cacheDir := opts.CacheDir

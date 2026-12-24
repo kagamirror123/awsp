@@ -46,7 +46,7 @@ func BuildConsoleURL(profile awsconfig.Profile, session awsconfig.SSOSession, de
 	base := strings.TrimRight(strings.TrimSpace(session.StartURL), "#/")
 	if base == "" {
 		return ConsoleReport{}, fmt.Errorf(
-			"profile %q の sso_start_url がありません: AWS config の [sso-session %s] に書いてください", profile.Name, session.Name,
+			"profile %q の sso_start_url がありません: AWS config の %s に書いてください", profile.Name, session.Section(),
 		)
 	}
 

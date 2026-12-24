@@ -111,6 +111,26 @@ func startOutput() *ssooidc.StartDeviceAuthorizationOutput {
 
 func noopOpenBrowser(_ string) error { return nil }
 
+// 設定が足りなければ クライアントの登録もブラウザでの承認も始めずに 書く場所を案内する
+func TestStart_MissingSettingFailsBeforeCallingAWS(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		session awsconfig.SSOSession
+		want    string
+	}{
+		{awsconfig.SSOSession{Name: "corp", Region: "us-west-2"}, "sso_start_url がありません: AWS config の [sso-session corp]"},
+		{awsconfig.SSOSession{Name: "corp", StartURL: "https://example.awsapps.com/start"}, "sso_region がありません: AWS config の [sso-session corp]"},
+		{awsconfig.SSOSession{Profile: "dev", StartURL: "https://example.awsapps.com/start"}, "sso_region がありません: AWS config の [profile dev]"},
+	} {
+		client := &fakeOIDCClient{registerOutput: registerOutput()}
+		_, err := Start(t.Context(), tc.session, Options{Client: client, CacheDir: t.TempDir(), OpenBrowser: noopOpenBrowser})
+		if err == nil || !strings.Contains(err.Error(), tc.want) || client.registerInput != nil {
+			t.Errorf("err=%v 登録=%v want %s", err, client.registerInput != nil, tc.want)
+		}
+	}
+}
+
 func TestStart_DeviceCode_WritesFlowFieldsAndDoesNotBlock(t *testing.T) {
 	t.Parallel()
 

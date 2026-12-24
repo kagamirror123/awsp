@@ -96,6 +96,14 @@ func (s SSOSession) IsLegacy() bool {
 	return s.Name == ""
 }
 
+// Section はこのセッションの設定を書く AWS config の見出しを返す
+func (s SSOSession) Section() string {
+	if s.IsLegacy() {
+		return "[profile " + s.Profile + "]"
+	}
+	return "[sso-session " + s.Name + "]"
+}
+
 // ResolveSession は profile が属する sso-session を解決する
 // 戻り値の bool が false の場合 profile は SSO を使っていない(静的認証情報や role のみ等)
 func ResolveSession(profile Profile, sessions []SSOSession) (SSOSession, bool) {
