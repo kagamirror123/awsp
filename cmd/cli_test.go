@@ -1,0 +1,363 @@
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/kagamirror123/awsp/internal/awsp"
+	"github.com/kagamirror123/awsp/internal/ssocache"
+)
+
+// このファイルのテストは awsp を別のプロセスとして起動し 偽の AWS に向けて入口から出口まで流す
+// 標準出力・標準エラー・終了コードと 呼んだ API の順番を確かめる
+
+// TestMain は テストのバイナリを awsp とブラウザの代わりにも使う(cliEnv が別名のリンクを作る)
+func TestMain(m *testing.M) {
+	switch filepath.Base(os.Args[0]) {
+	case "awsp":
+		os.Exit(Execute())
+	case "open", "xdg-open":
+		// 認可 URL を開くと 承認したものとしてコールバックへ転送される
+		resp, err := http.Get(os.Args[1]) //nolint:gosec,noctx // 偽の AWS の URL だけを開く
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		_ = resp.Body.Close()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// 本物と取り違えない偽の値 どの出力にも出てはいけない
+const (
+	fakeToken  = "FAKE-SSO-TOKEN" //nolint:gosec // 偽の値
+	fakeSecret = "FAKE-SECRET"
+)
+
+const cliConfig = `[sso-session corp]
+sso_start_url = https://example.awsapps.com/start
+sso_region = us-west-2
+
+[profile dev]
+sso_session = corp
+sso_account_id = 111122223333
+sso_role_name = Dev
+region = us-west-2
+
+[profile admin]
+role_arn = arn:aws:iam::111122223333:role/Admin
+source_profile = dev
+region = us-west-2
+`
+
+// cliEnv は awsp を動かす一時的な HOME と偽の AWS
+type cliEnv struct {
+	home string
+	bin  string
+	aws  *fakeAWS
+	url  string
+}
+
+func newCLIEnv(t *testing.T) *cliEnv {
+	t.Helper()
+
+	env := &cliEnv{home: t.TempDir(), bin: t.TempDir(), aws: &fakeAWS{}}
+	server := httptest.NewServer(env.aws)
+	t.Cleanup(server.Close)
+	env.url = server.URL
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"awsp", "open", "xdg-open"} {
+		if err := os.Symlink(self, filepath.Join(env.bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env.write(t, ".aws/config", cliConfig)
+	return env
+}
+
+func (e *cliEnv) write(t *testing.T, name string, content string) {
+	t.Helper()
+
+	path := filepath.Join(e.home, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeToken は sso-session corp のトークンキャッシュを置く
+func (e *cliEnv) writeToken(t *testing.T, expiresAt time.Time) {
+	t.Helper()
+
+	e.write(t, filepath.Join(".aws/sso/cache", filepath.Base(ssocache.TokenPath("", "corp"))), fmt.Sprintf(
+		`{"startUrl":"https://example.awsapps.com/start","region":"us-west-2","accessToken":%q,"expiresAt":%q,"clientId":"client","clientSecret":%q,"refreshToken":%q}`,
+		fakeToken, expiresAt.UTC().Format(time.RFC3339), fakeSecret, fakeToken,
+	))
+}
+
+// command は awsp を起動する準備をする extraEnv は KEY=値
+func (e *cliEnv) command(t *testing.T, extraEnv []string, args ...string) *exec.Cmd {
+	t.Helper()
+
+	command := exec.CommandContext(t.Context(), filepath.Join(e.bin, "awsp"), args...) //nolint:gosec // 自分のテストのバイナリ
+	command.Env = append([]string{
+		"HOME=" + e.home,
+		"PATH=" + e.bin + ":/usr/bin:/bin",
+		"AWS_ENDPOINT_URL_SSO_OIDC=" + e.url,
+		"AWS_ENDPOINT_URL_SSO=" + e.url,
+		"AWS_ENDPOINT_URL_STS=" + e.url,
+		"AWS_EC2_METADATA_DISABLED=true",
+		"AWS_MAX_ATTEMPTS=1",
+	}, extraEnv...)
+	return command
+}
+
+type cliResult struct {
+	stdout, stderr string
+	code           int
+	// calls は この実行が呼んだ API
+	calls []string
+}
+
+func (e *cliEnv) run(t *testing.T, extraEnv []string, args ...string) cliResult {
+	t.Helper()
+
+	e.aws.takeCalls()
+	command := e.command(t, extraEnv, args...)
+	var stdout, stderr bytes.Buffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	err := command.Run()
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		t.Fatalf("awsp を起動できない: %v", err)
+	}
+
+	result := cliResult{stdout.String(), stderr.String(), command.ProcessState.ExitCode(), e.aws.takeCalls()}
+	if output := result.stdout + result.stderr; strings.Contains(output, fakeToken) || strings.Contains(output, fakeSecret) {
+		t.Errorf("トークンか秘密の値が出力に載った: %s", output)
+	}
+	return result
+}
+
+// fakeAWS は OIDC・SSO・STS の代わりに答え 呼ばれた API を記録する
+// 認証情報のアクセスキーにロール名を入れて返すので STS はどの認証情報で呼ばれたかを答えられる
+type fakeAWS struct {
+	// refreshError は refreshToken での更新に返すエラー 空なら成功する
+	refreshError string
+
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fakeAWS) takeCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	calls := f.calls
+	f.calls = nil
+	return calls
+}
+
+var signerPattern = regexp.MustCompile(`Credential=AKID([^/]+)/`)
+
+func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	signer := ""
+	if m := signerPattern.FindStringSubmatch(r.Header.Get("Authorization")); m != nil {
+		signer = m[1]
+	}
+
+	var call, response string
+	switch r.URL.Path {
+	case "/client/register":
+		call = "RegisterClient"
+		response = fmt.Sprintf(`{"clientId":"client","clientSecret":%q,"clientSecretExpiresAt":4102444800}`, fakeSecret)
+	case "/authorize":
+		call = "authorize"
+		query := r.URL.Query()
+		//nolint:gosec // awsp のコールバックへ戻すだけの偽のサーバー
+		http.Redirect(w, r, query.Get("redirect_uri")+"?code=code&state="+url.QueryEscape(query.Get("state")), http.StatusFound)
+	case "/token":
+		var input struct{ GrantType string }
+		_ = json.Unmarshal(body, &input)
+		call = "CreateToken(" + input.GrantType + ")"
+		if input.GrantType == "refresh_token" && f.refreshError != "" {
+			status := http.StatusBadRequest
+			if f.refreshError == "InternalServerException" {
+				status = http.StatusInternalServerError
+			}
+			w.Header().Set("X-Amzn-ErrorType", f.refreshError)
+			w.WriteHeader(status)
+			response = `{"error":"refused"}`
+			break
+		}
+		response = fmt.Sprintf(`{"accessToken":%q,"refreshToken":%q,"expiresIn":3600}`, fakeToken, fakeToken)
+	case "/federation/credentials":
+		role := r.URL.Query().Get("role_name")
+		call = "GetRoleCredentials(" + role + ")"
+		response = fmt.Sprintf(
+			`{"roleCredentials":{"accessKeyId":"AKID%s","secretAccessKey":%q,"sessionToken":%q,"expiration":4102444800000}}`,
+			role, fakeSecret, fakeToken,
+		)
+	default:
+		call, response = f.sts(signer, string(body))
+	}
+
+	f.mu.Lock()
+	f.calls = append(f.calls, call)
+	f.mu.Unlock()
+	_, _ = io.WriteString(w, response) //nolint:gosec // 読むのは awsp だけ
+}
+
+func (f *fakeAWS) sts(signer string, body string) (call string, response string) {
+	input, _ := url.ParseQuery(body)
+	action := input.Get("Action")
+	call = signer + ": " + action
+	arn := "arn:aws:sts::111122223333:assumed-role/" + signer + "/me"
+	credentials := func(role string) string {
+		return fmt.Sprintf(
+			`<Credentials><AccessKeyId>AKID%s</AccessKeyId><SecretAccessKey>%s</SecretAccessKey><SessionToken>%s</SessionToken><Expiration>2100-01-01T00:00:00Z</Expiration></Credentials>`,
+			role, fakeSecret, fakeToken,
+		)
+	}
+
+	var result string
+	switch action {
+	case "GetCallerIdentity":
+		result = "<Arn>" + arn + "</Arn><UserId>AROA:me</UserId><Account>111122223333</Account>"
+	case "AssumeRole":
+		result = credentials(filepath.Base(input.Get("RoleArn")))
+	case "GetScopedCredentials":
+		call += fmt.Sprintf(" policy=%s duration=%s", input.Get("Policy"), input.Get("DurationSeconds"))
+		result = credentials(signer+"+") + "<SessionInfo><Arn>" + arn + "</Arn></SessionInfo>"
+	}
+	return call, fmt.Sprintf(
+		`<%[1]sResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><%[1]sResult>%[2]s</%[1]sResult></%[1]sResponse>`,
+		action, result,
+	)
+}
+
+// 使っていない・切れたセッションでも 承認の回数と API の呼び出しが必要な分だけになることを確かめる
+func TestCLI_SSOSession(t *testing.T) {
+	t.Parallel()
+
+	valid, expired := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	browserLogin := []string{"RegisterClient", "authorize", "CreateToken(authorization_code)"}
+	devIdentity := []string{"GetRoleCredentials(Dev)", "Dev: GetCallerIdentity"}
+	adminIdentity := []string{"GetRoleCredentials(Dev)", "Dev: AssumeRole", "Admin: GetCallerIdentity"}
+
+	for _, tc := range []struct {
+		name         string
+		token        time.Time
+		refreshError string
+		env          []string
+		args         []string
+		wantCode     int
+		wantStdout   string
+		wantStderr   string
+		wantCalls    []string
+	}{
+		{
+			name: "role の profile を指定すると認証元の SSO にログインする", args: []string{"login", "admin", "--json"},
+			wantStdout: `"arn":"arn:aws:sts::111122223333:assumed-role/Admin/me"`, wantStderr: "ブラウザで承認してください",
+			wantCalls: slices.Concat(browserLogin, adminIdentity),
+		},
+		{
+			name: "有効なら切り替えで承認を求めない", token: valid, args: []string{"--shell", "dev"},
+			wantStdout: "export AWS_PROFILE=", wantStderr: "Role    : Dev", wantCalls: devIdentity,
+		},
+		{
+			name: "期限切れは更新だけで済ませる", token: expired, env: []string{"AWS_PROFILE=dev"}, args: []string{"current", "--json"},
+			wantStdout: `"arn":"arn:aws:sts::111122223333:assumed-role/Dev/me"`,
+			wantCalls:  slices.Concat([]string{"CreateToken(refresh_token)"}, devIdentity),
+		},
+		{
+			name: "更新を断られたら1度だけ承認を求める", token: expired, refreshError: "InvalidGrantException", args: []string{"--shell", "dev"},
+			wantStdout: "export AWS_PROFILE=", wantStderr: "ブラウザで承認してください",
+			wantCalls: slices.Concat([]string{"CreateToken(refresh_token)"}, browserLogin, devIdentity),
+		},
+		{
+			name: "AWS 側の障害では承認を求めない", token: expired, refreshError: "InternalServerException",
+			env: []string{"AWS_PROFILE=dev"}, args: []string{"current"},
+			wantCode: 1, wantStderr: "SSO トークンの更新に失敗", wantCalls: []string{"CreateToken(refresh_token)"},
+		},
+		{
+			name: "whoami はログインせずに案内する", args: []string{"whoami", "admin"},
+			wantCode: 1, wantStderr: "'awsp login admin'",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newCLIEnv(t)
+			env.aws.refreshError = tc.refreshError
+			if !tc.token.IsZero() {
+				env.writeToken(t, tc.token)
+			}
+			got := env.run(t, tc.env, tc.args...)
+			if got.code != tc.wantCode || !strings.Contains(got.stdout, tc.wantStdout) || !strings.Contains(got.stderr, tc.wantStderr) {
+				t.Errorf("終了コード=%d want %d\nstdout=%s\nstderr=%s", got.code, tc.wantCode, got.stdout, got.stderr)
+			}
+			if !slices.Equal(got.calls, tc.wantCalls) {
+				t.Errorf("API の呼び出し\n got=%v\nwant=%v", got.calls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+// ログインで書いたトークンは 続くコマンドと AWS CLI がそのまま使える形で 本人だけが読める
+func TestCLI_LoginIsReusedByFollowingCommands(t *testing.T) {
+	t.Parallel()
+
+	env := newCLIEnv(t)
+	if got := env.run(t, nil, "preflight"); got.code != 1 || !strings.Contains(got.stdout, "awsp login --sso-session corp") {
+		t.Fatalf("未ログインの preflight: %+v", got)
+	}
+	if got := env.run(t, nil, "login"); got.code != 0 {
+		t.Fatalf("login が失敗: %+v", got)
+	}
+
+	info, err := os.Stat(ssocache.TokenPath(filepath.Join(env.home, ".aws/sso/cache"), "corp"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("トークンのファイル: %v %v", info, err)
+	}
+	if got := env.run(t, nil, "preflight"); got.code != 0 || !strings.Contains(got.stdout, "有効(corp 自動更新あり)") {
+		t.Fatalf("ログイン後の preflight: %+v", got)
+	}
+	got := env.run(t, nil, "status", "--json")
+	var status awsp.StatusReport
+	if err := json.Unmarshal([]byte(got.stdout), &status); err != nil || got.code != 0 {
+		t.Fatalf("status --json: %+v %v", got, err)
+	}
+	if status.Overall != ssocache.StateOK || len(status.Sessions) != 1 || !status.Sessions[0].AutoRefresh {
+		t.Fatalf("status=%+v", status)
+	}
+	if got := env.run(t, nil, "whoami", "admin"); got.code != 0 || !strings.Contains(got.stdout, "assumed-role/Admin/me") {
+		t.Fatalf("ログイン後の whoami: %+v", got)
+	}
+}
