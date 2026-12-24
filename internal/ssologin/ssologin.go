@@ -116,7 +116,7 @@ func Start(ctx context.Context, session awsconfig.SSOSession, opts Options) (*Fl
 		return nil, errors.New("ssologin: Options.Client が未設定です")
 	}
 	if session.StartURL == "" {
-		return nil, errors.New("ssologin: sso-session に start URL がありません: ~/.aws/config を確認してください")
+		return nil, fmt.Errorf("sso_start_url がありません: AWS config の [sso-session %s] に書いてください", session.Name)
 	}
 
 	cacheDir := opts.CacheDir

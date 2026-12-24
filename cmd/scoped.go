@@ -44,7 +44,8 @@ func newScopedCmd() *cobra.Command {
 		Long: strings.Join([]string{
 			"ポリシーで絞った一時認証情報を発行し、-- の後ろのコマンドにだけ環境変数で渡して実行する。",
 			"",
-			"--policy は名前(" + displayPolicyDir() + "/<名前>.json)かファイルのパス。複数付けると順に重ねる。",
+			"--policy は名前かファイルのパス。複数付けると順に重ねる。",
+			"名前なら $XDG_CONFIG_HOME/awsp/policies/<名前>.json を読む(XDG_CONFIG_HOME が無ければ ~/.config)。",
 			"同じ場所に always.json があれば、必ず 1 層目に重ねる。",
 			"ポリシーの中の {{key}} は --set key=value で置き換える。どのポリシーにも無い key を渡すとエラーにする。",
 			"元の認証情報を取る config は --source-config か " + scopedConfigFileEnv + " で変えられる。",
@@ -198,10 +199,6 @@ func scopedPolicyDir() string {
 		return filepath.Join(".config", "awsp", "policies")
 	}
 	return filepath.Join(home, ".config", "awsp", "policies")
-}
-
-func displayPolicyDir() string {
-	return "~/.config/awsp/policies"
 }
 
 func expandHome(path string) string {

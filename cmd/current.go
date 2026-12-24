@@ -25,7 +25,7 @@ func newCurrentCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg, err := ensureKnownProfile(cmd.Context(), profile, source)
+			cfg, err := ensureKnownProfile(cmd.Context(), profile)
 			if err != nil {
 				return err
 			}

@@ -334,28 +334,19 @@ func resolveCurrentProfile() (string, string, error) {
 	return "", "", errors.New("AWS_PROFILE が未設定です: `awsp <profile>` で選択してから実行してください")
 }
 
-// ensureKnownProfile は profile が config にあるかを確かめ 読んだ config を返す
-func ensureKnownProfile(ctx context.Context, profile string, source string) (awsconfig.Config, error) {
+// ensureKnownProfile は AWS_PROFILE の profile が config にあるかを確かめ 読んだ config を返す
+func ensureKnownProfile(ctx context.Context, profile string) (awsconfig.Config, error) {
 	cfg, err := newProfileStore().Load(ctx)
 	if err != nil {
 		return awsconfig.Config{}, err
 	}
-
-	if _, ok := cfg.Profile(profile); ok {
-		return cfg, nil
-	}
-
-	if source == "env" {
+	if _, ok := cfg.Profile(profile); !ok {
 		return awsconfig.Config{}, fmt.Errorf(
-			"AWS_PROFILE=%q が ~/.aws/config に見つかりません: `unset AWS_PROFILE` して `awsp <profile>` を実行してください",
-			profile,
+			"AWS_PROFILE=%q が %s に見つかりません: `unset AWS_PROFILE` して `awsp <profile>` を実行してください",
+			profile, cfg.Path,
 		)
 	}
-
-	return awsconfig.Config{}, fmt.Errorf(
-		"指定プロファイル %q が ~/.aws/config に見つかりません: `awsp list` で確認してください",
-		profile,
-	)
+	return cfg, nil
 }
 
 func isStdinTTY() bool {
