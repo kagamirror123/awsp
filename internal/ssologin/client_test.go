@@ -26,7 +26,7 @@ func setAWSConfig(t *testing.T, settings string) {
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", os.DevNull)
 	for _, key := range []string{
 		"AWS_PROFILE", "AWS_CA_BUNDLE", "AWS_USE_DUALSTACK_ENDPOINT", "AWS_USE_FIPS_ENDPOINT",
-		"AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_SSO_OIDC",
+		"AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_SSO_OIDC", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
 	} {
 		// t.Setenv は終わったあとに元の値へ戻すために使う
 		t.Setenv(key, "")
