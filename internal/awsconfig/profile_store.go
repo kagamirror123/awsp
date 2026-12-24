@@ -17,6 +17,10 @@ const (
 	profileSection    = "profile"
 	ssoSessionSection = "sso-session"
 
+	// defaultProfile は profile を指定しないときに SDK と AWS CLI が使う名前
+	// 見出しは [default] か [profile default]
+	defaultProfile = "default"
+
 	// defaultSSORegistrationScope は sso_registration_scopes 未設定時の既定値
 	defaultSSORegistrationScope = "sso:account:access"
 
@@ -96,10 +100,11 @@ func (s SSOSession) IsLegacy() bool {
 	return s.Name == ""
 }
 
-// Section はこのセッションの設定を書く AWS config の見出しを返す
+// Section はこのセッションの設定を AWS config のどこに書くかを返す
 func (s SSOSession) Section() string {
 	if s.IsLegacy() {
-		return "[profile " + s.Profile + "]"
+		// default は見出しが 2 通りあるので 見出しではなく名前で示す
+		return "profile " + s.Profile
 	}
 	return "[sso-session " + s.Name + "]"
 }
@@ -139,7 +144,6 @@ func ResolveSession(profile Profile, sessions []SSOSession) (SSOSession, bool) {
 }
 
 // ProfileStore は ~/.aws/config からプロファイルと sso-session を読み取る
-// [profile xxx] と [sso-session xxx] を対象にして [default] は除外する
 type ProfileStore struct {
 	configPath string
 }
@@ -161,15 +165,20 @@ type Config struct {
 	Path     string
 	Profiles []Profile
 	Sessions []SSOSession
+	// Default は [default] の設定 無いときと [profile default] もあるときは nil
+	// 一覧・選択画面・補完には出さないので Profiles と分ける 名前か source_profile で指されたときに使う
+	Default *Profile
 }
 
 // Profile は名前で profile を探す
 func (c Config) Profile(name string) (Profile, bool) {
-	i := slices.IndexFunc(c.Profiles, func(p Profile) bool { return p.Name == name })
-	if i < 0 {
-		return Profile{}, false
+	if i := slices.IndexFunc(c.Profiles, func(p Profile) bool { return p.Name == name }); i >= 0 {
+		return c.Profiles[i], true
 	}
-	return c.Profiles[i], true
+	if name == defaultProfile && c.Default != nil {
+		return *c.Default, true
+	}
+	return Profile{}, false
 }
 
 // Load は config を 1 回だけ読み profile と sso-session をまとめて返す
@@ -190,6 +199,7 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 
 	profileSet := make(map[string]*Profile)
 	sessionSet := make(map[string]*SSOSession)
+	var defaultSection *Profile
 
 	var currentProfile *Profile
 	var currentSession *SSOSession
@@ -206,8 +216,11 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 		if sectionType, sectionName, ok := parseSectionHeader(line); ok {
 			currentProfile, currentSession, nested = nil, nil, false
 			switch {
+			case sectionType == defaultProfile && sectionName == "":
+				defaultSection = cmp.Or(defaultSection, &Profile{Name: defaultProfile})
+				currentProfile = defaultSection
 			case sectionName == "":
-				// [default] など名前の無いセクションは対象にしない
+				// [profile] のように名前の無いセクションは SDK も使わない
 			case sectionType == profileSection:
 				if _, exists := profileSet[sectionName]; !exists {
 					profileSet[sectionName] = &Profile{Name: sectionName}
@@ -247,7 +260,15 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 		return profiles[i].Name < profiles[j].Name
 	})
 
-	for _, profile := range profiles {
+	if profileSet[defaultProfile] != nil {
+		// [profile default] があれば SDK は [default] を混ぜずに捨てる
+		defaultSection = nil
+	}
+	sessionUsers := slices.Clone(profiles)
+	if defaultSection != nil {
+		sessionUsers = append(sessionUsers, *defaultSection)
+	}
+	for _, profile := range sessionUsers {
 		session := sessionSet[profile.SSOSession]
 		if session == nil {
 			continue
@@ -268,7 +289,7 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 		return sessions[i].Name < sessions[j].Name
 	})
 
-	return Config{Path: s.configPath, Profiles: profiles, Sessions: sessions}, nil
+	return Config{Path: s.configPath, Profiles: profiles, Sessions: sessions, Default: defaultSection}, nil
 }
 
 // ここから下の行の読み方は AWS SDK for Go(config/internal/ini)に合わせる

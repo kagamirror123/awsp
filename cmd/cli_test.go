@@ -72,6 +72,17 @@ region = us-west-2
 role_arn = arn:aws:iam::111122223333:role/Admin
 source_profile = dev
 region = us-west-2
+
+[default]
+sso_session = corp
+sso_account_id = 111122223333
+sso_role_name = Default
+region = us-west-2
+
+[profile ops]
+role_arn = arn:aws:iam::111122223333:role/Ops
+source_profile = default
+region = us-west-2
 `
 
 // cliEnv は awsp を動かす一時的な HOME と偽の AWS
@@ -305,8 +316,17 @@ func TestCLI_SSOSession(t *testing.T) {
 			wantCalls: slices.Concat(browserLogin, adminIdentity),
 		},
 		{
+			name: "認証元が default の role でもログインできる", args: []string{"login", "ops", "--json"},
+			wantStdout: `"arn":"arn:aws:sts::111122223333:assumed-role/Ops/me"`, wantStderr: "ブラウザで承認してください",
+			wantCalls: slices.Concat(browserLogin, []string{"GetRoleCredentials(Default)", "Default: AssumeRole", "Ops: GetCallerIdentity"}),
+		},
+		{
 			name: "有効なら切り替えで承認を求めない", token: valid, args: []string{"--shell", "dev"},
 			wantStdout: "export AWS_PROFILE=", wantStderr: "Role    : Dev", wantCalls: devIdentity,
+		},
+		{
+			name: "一覧に出さない default にも 名前を指定すれば切り替える", token: valid, args: []string{"--shell", "default"},
+			wantStdout: "export AWS_PROFILE='default'", wantCalls: []string{"GetRoleCredentials(Default)", "Default: GetCallerIdentity"},
 		},
 		{
 			name: "期限切れは更新だけで済ませる", token: expired, env: []string{"AWS_PROFILE=dev"}, args: []string{"current", "--json"},

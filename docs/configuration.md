@@ -1,6 +1,8 @@
 # Configuration
 
-awsp reads the `[profile ...]` and `[sso-session ...]` sections of `~/.aws/config` (or `AWS_CONFIG_FILE`). It never writes to them.
+awsp reads the `[profile ...]`, `[default]`, and `[sso-session ...]` sections of `~/.aws/config` (or `AWS_CONFIG_FILE`). It never writes to them.
+
+`[default]` does not appear in the list, the picker, or completion, but you can name it (`awsp default`) or use it as a `source_profile`.
 
 ## Minimal SSO setup
 

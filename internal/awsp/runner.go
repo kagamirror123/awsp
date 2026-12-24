@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/kagamirror123/awsp/internal/awscli"
@@ -123,7 +122,7 @@ func (r *Runner) Run(ctx context.Context, profileArg string, options RunOptions)
 		return err
 	}
 
-	selected, err := r.resolveSelection(ctx, profileArg, list)
+	selected, err := r.resolveSelection(ctx, profileArg, list, cfg)
 	if err != nil {
 		return err
 	}
@@ -154,10 +153,9 @@ func (r *Runner) Run(ctx context.Context, profileArg string, options RunOptions)
 	return nil
 }
 
-func (r *Runner) resolveSelection(ctx context.Context, profileArg string, list ProfileList) (string, error) {
+func (r *Runner) resolveSelection(ctx context.Context, profileArg string, list ProfileList, cfg awsconfig.Config) (string, error) {
 	if profileArg != "" {
-		known := slices.ContainsFunc(list.Profiles, func(p ProfileInfo) bool { return p.Name == profileArg })
-		if profileArg != UnsetSelection && !known {
+		if _, known := cfg.Profile(profileArg); !known && profileArg != UnsetSelection {
 			return "", ProfileNotFoundError(profileArg)
 		}
 		return profileArg, nil

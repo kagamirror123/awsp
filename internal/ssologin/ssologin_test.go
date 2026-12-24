@@ -121,7 +121,7 @@ func TestStart_MissingSettingFailsBeforeCallingAWS(t *testing.T) {
 	}{
 		{awsconfig.SSOSession{Name: "corp", Region: "us-west-2"}, "sso_start_url がありません: AWS config の [sso-session corp]"},
 		{awsconfig.SSOSession{Name: "corp", StartURL: "https://example.awsapps.com/start"}, "sso_region がありません: AWS config の [sso-session corp]"},
-		{awsconfig.SSOSession{Profile: "dev", StartURL: "https://example.awsapps.com/start"}, "sso_region がありません: AWS config の [profile dev]"},
+		{awsconfig.SSOSession{Profile: "dev", StartURL: "https://example.awsapps.com/start"}, "sso_region がありません: AWS config の profile dev に"},
 	} {
 		client := &fakeOIDCClient{registerOutput: registerOutput()}
 		_, err := Start(t.Context(), tc.session, Options{Client: client, CacheDir: t.TempDir(), OpenBrowser: noopOpenBrowser})

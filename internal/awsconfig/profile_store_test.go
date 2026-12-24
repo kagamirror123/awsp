@@ -106,8 +106,10 @@ func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 
 	content := strings.Join([]string{
 		"# 全体のコメント",
-		"[default]",
+		"[default] # いつもの",
 		"region = us-east-1",
+		"sso_session = corp",
+		"sso_account_id = 666666666666",
 		"",
 		"[sso-session corp] ; 会社の SSO",
 		"sso_start_url = https://corp.awsapps.com/start/#/",
@@ -163,34 +165,68 @@ func TestLoad_ReadsSameValuesAsSDK(t *testing.T) {
 		t.Fatalf("Load が失敗: %v", err)
 	}
 	names := make([]string, 0, len(cfg.Profiles))
-	for _, got := range cfg.Profiles {
-		names = append(names, got.Name)
-
-		sdk, err := config.LoadSharedConfigProfile(context.Background(), got.Name, func(o *config.LoadSharedConfigOptions) {
-			o.ConfigFiles = []string{configPath}
-			o.CredentialsFiles = []string{}
-		})
-		if err != nil {
-			t.Fatalf("SDK が profile %s を読めない: %v", got.Name, err)
-		}
-		want := Profile{
-			Name: got.Name, Region: sdk.Region,
-			SSOSession: sdk.SSOSessionName, SSOStartURL: sdk.SSOStartURL, SSORegion: sdk.SSORegion,
-			SSOAccountID: sdk.SSOAccountID, SSORoleName: sdk.SSORoleName,
-			LoginSession: sdk.LoginSession != "", CredentialProcess: sdk.CredentialProcess != "",
-		}
-		if got != want {
-			t.Errorf("profile %s が SDK と食い違う\nSDK=%+v\ngot=%+v", got.Name, want, got)
-		}
-		if sdk.SSOSession != nil {
-			session, _ := ResolveSession(got, cfg.Sessions)
-			if session.StartURL != sdk.SSOSession.SSOStartURL || session.Region != sdk.SSOSession.SSORegion {
-				t.Errorf("sso-session が SDK と食い違う\nSDK=%+v\ngot=%+v", *sdk.SSOSession, session)
-			}
-		}
+	for _, profile := range cfg.Profiles {
+		names = append(names, profile.Name)
+		assertSameAsSDK(t, cfg, profile.Name)
 	}
 	if want := []string{"dev", "legacy", "process", "prod", "quoted", "signin"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("profile の一覧が想定外: want=%v got=%v", want, names)
+	}
+	assertSameAsSDK(t, cfg, "default")
+}
+
+// SDK は [profile default] があれば 書いた順番によらず [default] を混ぜずに捨てる
+func TestLoad_ProfileDefaultReplacesDefault(t *testing.T) {
+	t.Parallel()
+
+	const session = "[sso-session corp]\nsso_region = us-west-2\n"
+	const plain = "[default]\nregion = us-east-1\nsso_session = corp\ncredential_daemon = sso.corp\n"
+	const prefixed = "[profile default]\nregion = us-west-2\n"
+	for _, content := range []string{session + plain + prefixed, session + prefixed + plain} {
+		configPath := filepath.Join(t.TempDir(), "config")
+		if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+			t.Fatalf("config 作成に失敗: %v", err)
+		}
+		cfg, err := NewProfileStore(configPath).Load(context.Background())
+		if err != nil {
+			t.Fatalf("Load が失敗: %v", err)
+		}
+		assertSameAsSDK(t, cfg, "default")
+		if cfg.Sessions[0].Daemon {
+			t.Error("捨てたはずの [default] の credential_daemon で daemon 管理と判定した")
+		}
+	}
+}
+
+// assertSameAsSDK は cfg から名前で引いた profile が SDK の読む値と同じかを確かめる
+func assertSameAsSDK(t *testing.T, cfg Config, name string) {
+	t.Helper()
+
+	got, ok := cfg.Profile(name)
+	if !ok {
+		t.Fatalf("profile %s が見つからない", name)
+	}
+	sdk, err := config.LoadSharedConfigProfile(context.Background(), name, func(o *config.LoadSharedConfigOptions) {
+		o.ConfigFiles = []string{cfg.Path}
+		o.CredentialsFiles = []string{}
+	})
+	if err != nil {
+		t.Fatalf("SDK が profile %s を読めない: %v", name, err)
+	}
+	want := Profile{
+		Name: name, Region: sdk.Region,
+		SSOSession: sdk.SSOSessionName, SSOStartURL: sdk.SSOStartURL, SSORegion: sdk.SSORegion,
+		SSOAccountID: sdk.SSOAccountID, SSORoleName: sdk.SSORoleName,
+		LoginSession: sdk.LoginSession != "", CredentialProcess: sdk.CredentialProcess != "",
+	}
+	if got != want {
+		t.Errorf("profile %s が SDK と食い違う\nSDK=%+v\ngot=%+v", name, want, got)
+	}
+	if sdk.SSOSession != nil {
+		session, _ := ResolveSession(got, cfg.Sessions)
+		if session.StartURL != sdk.SSOSession.SSOStartURL || session.Region != sdk.SSOSession.SSORegion {
+			t.Errorf("sso-session が SDK と食い違う\nSDK=%+v\ngot=%+v", *sdk.SSOSession, session)
+		}
 	}
 }
 
@@ -335,6 +371,16 @@ credential_storage = file
 sso_start_url = https://files.awsapps.com/start
 sso_region = us-east-1
 
+[sso-session unlisted]
+sso_start_url = https://unlisted.awsapps.com/start
+sso_region = us-east-1
+
+[default]
+sso_session = unlisted
+sso_account_id = 111122223333
+sso_role_name = Dev
+credential_daemon = sso.unlisted
+
 [profile a]
 sso_session = stored
 sso_account_id = 111122223333
@@ -376,7 +422,7 @@ credential_daemon = sso.legacy
 	for _, session := range cfg.Sessions {
 		gotSessions[session.Name] = session.Daemon
 	}
-	wantSessions := map[string]bool{"stored": true, "pointed": true, "files": false}
+	wantSessions := map[string]bool{"stored": true, "pointed": true, "files": false, "unlisted": true}
 	if !reflect.DeepEqual(gotSessions, wantSessions) {
 		t.Fatalf("sso-session の Daemon が想定外\nwant=%v\ngot=%v", wantSessions, gotSessions)
 	}
