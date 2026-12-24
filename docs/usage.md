@@ -111,7 +111,7 @@ awsp scoped --profile prod --policy cfn --set stack=api --reason "deploy api" --
 | `--duration` | Lifetime. 15 minutes by default |
 | `--source-config` | The config to take the source credentials from. Defaults to `AWSP_SCOPED_CONFIG_FILE`, then `AWS_CONFIG_FILE` |
 
-You provide the policies yourself. If `~/.config/awsp/policies/always.json` exists, it is always layered first, before any `--policy` (use it for restrictions that should always apply, such as removing IAM actions). Up to three layers can be stacked, including `always.json`, and each policy may be at most 2,048 characters as compact JSON. When stacking two or more layers, the earlier layers must allow `sts:GetScopedCredentials`.
+You provide the policies yourself. If `always.json` exists in the directory for named policies, it is always layered first, before any `--policy` (use it for restrictions that should always apply, such as removing IAM actions). If it is there but cannot be read, for example through a broken link, awsp stops without issuing credentials. Up to three layers can be stacked, including `always.json`, and each policy may be at most 2,048 characters as compact JSON. When stacking two or more layers, the earlier layers must allow `sts:GetScopedCredentials`.
 
 awsp replaces itself with the command, so the exit code is the command's own, and Ctrl+C and SIGTERM reach it directly.
 

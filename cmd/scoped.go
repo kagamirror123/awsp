@@ -86,8 +86,12 @@ func newScopedCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			policyDir, err := scopedPolicyDir()
+			if err != nil {
+				return err
+			}
 			policies, err := awsp.LoadScopedPolicies(awsp.ScopedPolicyOptions{
-				Dir:   scopedPolicyDir(),
+				Dir:   policyDir,
 				Names: policyNames,
 				Vars:  parsedVars,
 			})
@@ -192,15 +196,21 @@ func scopedEnv(parent []string, creds awscli.ScopedCredentials) []string {
 }
 
 // scopedPolicyDir は 名前で引くポリシーの置き場($XDG_CONFIG_HOME/awsp/policies 無ければ ~/.config/awsp/policies)
-func scopedPolicyDir() string {
-	if base := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); base != "" {
-		return filepath.Join(base, "awsp", "policies")
+// 別の場所を見ると always.json を黙って外すので 環境変数の値はそのまま使い 場所が定まらない書き方なら止める
+// .. は リンクの後ろにあると OS と filepath.Join で行き先が違う
+func scopedPolicyDir() (string, error) {
+	base := os.Getenv("XDG_CONFIG_HOME")
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("ポリシーの置き場が決まりません: HOME を設定してください: %w", err)
+		}
+		base = filepath.Join(home, ".config")
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return filepath.Join(".config", "awsp", "policies")
+	if !filepath.IsAbs(base) || slices.Contains(strings.Split(base, "/"), "..") {
+		return "", fmt.Errorf("ポリシーの置き場が決まりません: XDG_CONFIG_HOME か HOME を .. の無い絶対パスにしてください: %q", base)
 	}
-	return filepath.Join(home, ".config", "awsp", "policies")
+	return filepath.Join(base, "awsp", "policies"), nil
 }
 
 func expandHome(path string) string {

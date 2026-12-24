@@ -458,6 +458,11 @@ func TestCLI_ScopedRunsCommandWithScopedCredentials(t *testing.T) {
 	}{
 		{nil, "no-such-command", "コマンドが見つかりません"},
 		{[]string{"AWSP_SCOPED_CONFIG_FILE=~/.aws/noregion"}, "true", "config に region を書いてください"},
+		{[]string{"HOME="}, "true", "HOME を設定してください"},
+		{[]string{"XDG_CONFIG_HOME=.config"}, "true", "絶対パスにしてください"},
+		{[]string{"XDG_CONFIG_HOME=" + env.home + "/link/../.config"}, "true", ".. の無い絶対パスにしてください"},
+		// 値の末尾の空白を落とすと 別の置き場を見て always.json を黙って外す
+		{[]string{"XDG_CONFIG_HOME=" + env.home + "/.config "}, "true", "/.config /awsp/policies/deploy.json"},
 	} {
 		got := env.run(t, tc.env, append(scoped, tc.command)...)
 		if got.code != 1 || !strings.Contains(got.stderr, tc.wantErr) || len(got.calls) != 0 {

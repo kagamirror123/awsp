@@ -82,7 +82,7 @@ If `base` uses SSO, `awsp prod-readonly` and `awsp login prod-readonly` log in t
 | `AWS_CONFIG_FILE` | The config to read. Defaults to `~/.aws/config`. See [mcp.md](./mcp.md) for separate configs for humans and AI |
 | `AWS_PROFILE` | Default profile for `awsp current` and `awsp whoami`. Set by `awsp <profile>` |
 | `AWSP_SCOPED_CONFIG_FILE` | The config `awsp scoped` takes the source credentials from. Defaults to the same as `AWS_CONFIG_FILE` |
-| `XDG_CONFIG_HOME` | Where `awsp scoped` policies live (`$XDG_CONFIG_HOME/awsp/policies`). Defaults to `~/.config` |
+| `XDG_CONFIG_HOME` | Where `awsp scoped` policies live (`$XDG_CONFIG_HOME/awsp/policies`). Must be an absolute path without `..`. Defaults to `~/.config` |
 | `AWS_CA_BUNDLE`, `HTTPS_PROXY`, `AWS_ENDPOINT_URL_SSO_OIDC`, and other AWS SDK settings | Apply to login as well as to the identity check |
 | `NO_COLOR` | Disables styling |
 | `COLUMNS` | Table width when not on a TTY (120 if unset) |

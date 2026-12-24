@@ -16,6 +16,13 @@ func writePolicy(t *testing.T, dir string, name string, body string) string {
 	return path
 }
 
+func symlink(t *testing.T, target string, path string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLoadScopedPolicies(t *testing.T) {
 	t.Run("名前で引き 値を置き換えて詰める", func(t *testing.T) {
 		dir := t.TempDir()
@@ -59,10 +66,10 @@ func TestLoadScopedPolicies(t *testing.T) {
 		}
 	})
 
-	t.Run("パスでも読める", func(t *testing.T) {
+	t.Run("置き場が無くても パスで読める", func(t *testing.T) {
 		dir := t.TempDir()
 		path := writePolicy(t, dir, "adhoc.json", `{"Statement":[]}`)
-		policies, err := LoadScopedPolicies(ScopedPolicyOptions{Dir: t.TempDir(), Names: []string{path}})
+		policies, err := LoadScopedPolicies(ScopedPolicyOptions{Dir: filepath.Join(dir, "none", "policies"), Names: []string{path}})
 		if err != nil || len(policies) != 1 {
 			t.Fatalf("got %+v err %v", policies, err)
 		}
@@ -100,6 +107,14 @@ func TestLoadScopedPolicies(t *testing.T) {
 			writePolicy(t, dir, "a.json", `{}`)
 			return ScopedPolicyOptions{Dir: dir, Names: []string{"a", "a", "a"}}
 		}, "3 層までです"},
+		{"always.json のリンクが切れている", func(dir string) ScopedPolicyOptions {
+			symlink(t, filepath.Join(dir, "moved"), filepath.Join(dir, "always.json"))
+			return ScopedPolicyOptions{Dir: dir, Names: []string{writePolicy(t, dir, "adhoc.json", `{}`)}}
+		}, "/always.json: "},
+		{"置き場のリンクが切れている", func(dir string) ScopedPolicyOptions {
+			symlink(t, filepath.Join(dir, "moved"), filepath.Join(dir, "awsp"))
+			return ScopedPolicyOptions{Dir: filepath.Join(dir, "awsp", "policies"), Names: []string{writePolicy(t, dir, "adhoc.json", `{}`)}}
+		}, "/always.json: "},
 	}
 	for _, tc := range errorCases {
 		t.Run(tc.name, func(t *testing.T) {

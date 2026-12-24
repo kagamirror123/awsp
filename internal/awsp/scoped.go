@@ -71,7 +71,7 @@ func LoadScopedPolicies(opts ScopedPolicyOptions) ([]ScopedPolicy, error) {
 
 	paths := make([]string, 0, len(opts.Names)+1)
 	always := filepath.Join(opts.Dir, scopedAlwaysPolicy)
-	if _, err := os.Stat(always); err == nil {
+	if !missing(always) {
 		paths = append(paths, always)
 	}
 	for _, name := range opts.Names {
@@ -103,6 +103,20 @@ func LoadScopedPolicies(opts ScopedPolicyOptions) ([]ScopedPolicy, error) {
 	return policies, nil
 }
 
+// missing は path に何も置かれていないかを返す
+// 途中のリンクが切れているときも OS は「無い」と答えるが それは置いてあるほうに数え 続く読み取りのエラーで止める
+// 必ず重ねるはずの制限を 黙って外したまま発行しないため
+func missing(path string) bool {
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	parent := filepath.Dir(path)
+	if _, err := os.Stat(parent); err == nil || parent == path {
+		return true
+	}
+	return missing(parent)
+}
+
 // firstUnusedVar は どのポリシーの {{key}} にも当たらない key を名前順で 1 つ返す
 func firstUnusedVar(vars map[string]string, used map[string]struct{}) (string, bool) {
 	unused := make([]string, 0, len(vars))
@@ -131,7 +145,7 @@ func loadScopedPolicy(path string, vars map[string]string, used map[string]struc
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("ポリシーが見つかりません: %s", path)
+			return "", fmt.Errorf("ポリシーが見つかりません: %s: ファイルと、リンクならその先を確認してください", path)
 		}
 		return "", fmt.Errorf("ポリシーを読めません: %w", err)
 	}
