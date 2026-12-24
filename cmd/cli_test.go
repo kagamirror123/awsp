@@ -132,6 +132,8 @@ func (e *cliEnv) command(t *testing.T, extraEnv []string, args ...string) *exec.
 		"AWS_ENDPOINT_URL_STS=" + e.url,
 		"AWS_EC2_METADATA_DISABLED=true",
 		"AWS_MAX_ATTEMPTS=1",
+		// go test -race のバイナリは 終了のたびに既定で 1 秒待つ
+		"GORACE=atexit_sleep_ms=0",
 	}, extraEnv...)
 	return command
 }
