@@ -367,6 +367,32 @@ func TestCLI_LoginIsReusedByFollowingCommands(t *testing.T) {
 	}
 }
 
+// 一覧・状態・コンソールの URL は 手元のファイルだけから組み立てる
+func TestCLI_ReportsWithoutCallingAWS(t *testing.T) {
+	t.Parallel()
+
+	env := newCLIEnv(t)
+	env.writeToken(t, time.Now().Add(time.Hour))
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"list"}, `current=dev(?s:.*)admin +│ us-west-2 │ - +│ - +│ dev .*(?s:.*)dev +│ us-west-2 │ 111122223333 │ Dev +│ - +│ ok `},
+		{[]string{"list", "--json"}, `"name":"dev","region":"us-west-2","ssoSession":"corp","ssoAccountId":"111122223333","ssoRoleName":"Dev","sessionState":"ok"`},
+		{[]string{"status"}, `corp +│ ok +│ [^│]+ │ 自動更新 +│ 1 `},
+		{
+			[]string{"console", "dev", "https://us-west-2.console.aws.amazon.com/s3/home", "--no-browser"},
+			`https://example\.awsapps\.com/start/#/console\?account_id=111122223333&destination=https%3A%2F%2Fus-west-2\.console\.aws\.amazon\.com%2Fs3%2Fhome&role_name=Dev\n`,
+		},
+		{[]string{"console", "--json", "--no-browser"}, `"profile":"dev","account":"111122223333","role":"Dev","url":"https://example\.awsapps\.com/start/#/console`},
+	} {
+		got := env.run(t, []string{"AWS_PROFILE=dev"}, tc.args...)
+		if got.code != 0 || got.stderr != "" || len(got.calls) != 0 || !regexp.MustCompile(tc.want).MatchString(got.stdout) {
+			t.Errorf("%v: want=%s got=%+v", tc.args, tc.want, got)
+		}
+	}
+}
+
 // ポリシーを重ねて絞った認証情報を コマンドにだけ渡す
 func TestCLI_ScopedRunsCommandWithScopedCredentials(t *testing.T) {
 	t.Parallel()
@@ -391,9 +417,20 @@ func TestCLI_ScopedRunsCommandWithScopedCredentials(t *testing.T) {
 		t.Errorf("API の呼び出し\n got=%q\nwant=%q", got.calls, want)
 	}
 
-	got = env.run(t, nil, append(scoped, "no-such-command")...)
-	if got.code != 1 || !strings.Contains(got.stderr, "コマンドが見つかりません") || len(got.calls) != 0 {
-		t.Errorf("無いコマンドのために認証情報を発行した: %+v", got)
+	// 続けられないと分かっているときは 認証情報を取りに行かない
+	env.write(t, ".aws/noregion", strings.ReplaceAll(cliConfig, "\nregion = us-west-2", ""))
+	for _, tc := range []struct {
+		env     []string
+		command string
+		wantErr string
+	}{
+		{nil, "no-such-command", "コマンドが見つかりません"},
+		{[]string{"AWSP_SCOPED_CONFIG_FILE=~/.aws/noregion"}, "true", "config に region を書いてください"},
+	} {
+		got := env.run(t, tc.env, append(scoped, tc.command)...)
+		if got.code != 1 || !strings.Contains(got.stderr, tc.wantErr) || len(got.calls) != 0 {
+			t.Errorf("want %q got=%+v", tc.wantErr, got)
+		}
 	}
 }
 
