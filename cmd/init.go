@@ -4,19 +4,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
-)
 
-// passthroughSubcommands は親シェルの関数がそのままバイナリへ渡すサブコマンド名
-// __complete と __completeNoDesc は Cobra の補完スクリプトが呼ぶ隠しコマンド(D29)
-// これを素通ししないと 関数が profile 切り替えと誤解して --shell を付けてしまう
-var passthroughSubcommands = []string{
-	"current", "list", "completion", "help", "init", "version", "status", "preflight", "login", "whoami", "console", "scoped", "mcp",
-	"__complete", "__completeNoDesc",
-}
+	"github.com/kagamirror123/awsp/internal/awsp"
+)
 
 func newInitCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -25,44 +18,53 @@ func newInitCmd() *cobra.Command {
 		Example: "  eval \"$(awsp init zsh)\"\n  eval \"$(awsp init bash)\"\n  awsp init fish | source",
 	}
 
-	cmd.AddCommand(newInitShellCmd("zsh", "連携関数を出力 (zsh 用)", func(bin string) string {
-		return renderPosixInitScript("zsh", bin)
-	}))
-	cmd.AddCommand(newInitShellCmd("bash", "連携関数を出力 (bash 用)", func(bin string) string {
-		return renderPosixInitScript("bash", bin)
-	}))
-	cmd.AddCommand(newInitShellCmd("fish", "連携関数を出力 (fish 用)", renderFishInitScript))
+	cmd.AddCommand(newInitShellCmd("zsh"))
+	cmd.AddCommand(newInitShellCmd("bash"))
+	cmd.AddCommand(newInitShellCmd("fish"))
 	return cmd
 }
 
-// newInitShellCmd はシェル名ごとの init サブコマンドを作る render には quote 済みのバイナリパスを渡す
-func newInitShellCmd(shell, short string, render func(quotedBinary string) string) *cobra.Command {
+// newInitShellCmd はシェル名ごとの init サブコマンドを作る
+func newInitShellCmd(shell string) *cobra.Command {
 	return &cobra.Command{
 		Use:                   shell,
-		Short:                 short,
+		Short:                 fmt.Sprintf("連携関数を出力 (%s 用)", shell),
 		Args:                  cobra.NoArgs,
 		DisableFlagsInUseLine: true,
 		SilenceUsage:          true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			_, err := io.WriteString(cmd.OutOrStdout(), render(quotedExecutablePath()))
+			binary, subcommands := executablePath(), passthroughSubcommands(cmd.Root())
+			script := renderPosixInitScript(shell, binary, subcommands)
+			if shell == "fish" {
+				script = renderFishInitScript(binary, subcommands)
+			}
+			_, err := io.WriteString(cmd.OutOrStdout(), script)
 			return err
 		},
 	}
 }
 
-// quotedExecutablePath は関数に埋め込む自分自身の絶対パスを quote して返す(PATH の変化に影響されないため)
-// quote は Go の文字列リテラル形式で bash / zsh / fish のいずれも二重引用符内の \" と \\ を同じ意味で解釈する
-func quotedExecutablePath() string {
-	awspPath := "awsp"
-	if exePath, err := os.Executable(); err == nil && exePath != "" {
-		awspPath = exePath
+// executablePath は関数に埋め込む自分自身の絶対パスを返す(PATH の変化に影響されないため)
+func executablePath() string {
+	if path, err := os.Executable(); err == nil && path != "" {
+		return path
 	}
-	return strconv.Quote(awspPath)
+	return "awsp"
+}
+
+// passthroughSubcommands は親シェルの関数がそのままバイナリへ渡すサブコマンド名を返す
+// Cobra の補完スクリプトが呼ぶ隠しコマンド(D29)も含める
+// これを素通ししないと 関数が profile 切り替えと誤解して --shell を付けてしまう
+func passthroughSubcommands(root *cobra.Command) []string {
+	names := []string{cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd}
+	for _, command := range root.Commands() {
+		names = append(names, command.Name())
+	}
+	return names
 }
 
 // renderPosixInitScript は親シェルへ反映するための bash / zsh 共通の関数を生成する(D24)
-// shell は見出しに使うシェル名 awspBinary は quote 済みのバイナリパス
-func renderPosixInitScript(shell, awspBinary string) string {
+func renderPosixInitScript(shell, binary string, subcommands []string) string {
 	return fmt.Sprintf(`# awsp %[2]s integration
 awsp() {
   local _arg
@@ -100,12 +102,12 @@ awsp() {
     echo "🧹 AWS_PROFILE を解除しました"
   fi
 }
-`, awspBinary, shell, strings.Join(passthroughSubcommands, "|"))
+`, awsp.ShellSyntaxPOSIX.Quote(binary), shell, strings.Join(subcommands, "|"))
 }
 
 // renderFishInitScript は親シェルへ反映するための fish 関数を生成する(D24)
 // --shell=fish の出力は行ごとに ; で終わるため リストを eval で連結してもコマンド境界が残る
-func renderFishInitScript(awspBinary string) string {
+func renderFishInitScript(binary string, subcommands []string) string {
 	return fmt.Sprintf(`# awsp fish integration
 function awsp --description 'AWS profile switcher'
     for _arg in $argv
@@ -140,5 +142,5 @@ function awsp --description 'AWS profile switcher'
         echo "🧹 AWS_PROFILE を解除しました"
     end
 end
-`, awspBinary, strings.Join(passthroughSubcommands, " "))
+`, awsp.ShellSyntaxFish.Quote(binary), strings.Join(subcommands, " "))
 }

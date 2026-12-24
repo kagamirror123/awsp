@@ -427,3 +427,51 @@ func TestCLI_ScopedPassesSignalsToCommand(t *testing.T) {
 		t.Errorf("コマンドの終了コードになっていない: %v", err)
 	}
 }
+
+// init の関数を読み込んだシェルで 切り替えと解除が親シェルに効き ほかのサブコマンドはそのままバイナリへ渡る
+func TestCLI_InitSwitchesParentShell(t *testing.T) {
+	t.Parallel()
+
+	// 引用符を間違えると展開されたり構文が壊れたりする名前
+	const oddProfile = "odd'$HOME\\"
+	posix := `eval "$(awsp init %[1]s)"
+awsp dev >/dev/null; echo "$AWS_PROFILE ${AWS_ACCESS_KEY_ID-unset}"
+awsp "$ODD" --no-login >/dev/null; echo "$AWS_PROFILE"
+awsp missing 2>/dev/null; echo "$? $AWS_PROFILE"
+awsp __complete de; awsp help >/dev/null; echo "$? $AWS_PROFILE"
+awsp '(unset)' >/dev/null; echo "${AWS_PROFILE-unset}"
+`
+	fish := `awsp init %[1]s | source
+awsp dev >/dev/null; echo $AWS_PROFILE (set -q AWS_ACCESS_KEY_ID; or echo unset)
+awsp $ODD --no-login >/dev/null; echo $AWS_PROFILE
+awsp missing 2>/dev/null; echo $status $AWS_PROFILE
+awsp __complete de; awsp help >/dev/null; echo $status $AWS_PROFILE
+awsp '(unset)' >/dev/null; set -q AWS_PROFILE; or echo unset
+`
+	want := strings.Join([]string{
+		"dev unset", oddProfile, "1 " + oddProfile, "dev", ":4", "0 " + oddProfile, "unset", "",
+	}, "\n")
+
+	for shell, script := range map[string]string{"bash": posix, "zsh": posix, "fish": fish} {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			path, err := exec.LookPath(shell)
+			if err != nil {
+				t.Skipf("%s が無い", shell)
+			}
+			env := newCLIEnv(t)
+			env.writeToken(t, time.Now().Add(time.Hour))
+			env.write(t, ".aws/config", cliConfig+"[profile "+oddProfile+"]\nregion = us-west-2\n")
+
+			command := env.command(t, []string{"ODD=" + oddProfile, "AWS_ACCESS_KEY_ID=old"})
+			command.Path, command.Args = path, []string{shell, "-c", fmt.Sprintf(script, shell)}
+			var stderr bytes.Buffer
+			command.Stderr = &stderr
+			stdout, err := command.Output()
+			if err != nil || string(stdout) != want {
+				t.Errorf("err=%v\n got=%q\nwant=%q\nstderr=%s", err, stdout, want, stderr.String())
+			}
+		})
+	}
+}

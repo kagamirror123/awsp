@@ -78,6 +78,15 @@ func ParseShellSyntax(value string) (ShellSyntax, error) {
 	}
 }
 
+// Quote は値を単一引用符で包む 中の $ や ` はどのシェルでも文字のまま渡る
+func (s ShellSyntax) Quote(value string) string {
+	if s == ShellSyntaxFish {
+		// fish の単一引用符の中で意味を持つのは \ と ' だけ
+		return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
 // RunOptions は実行時の挙動を制御する
 type RunOptions struct {
 	// Shell が空でなければ人間向け表示の代わりに親シェル用のコマンドを stdout へ出す
@@ -222,13 +231,13 @@ func (r *Runner) emitProfile(shell ShellSyntax, profile string) {
 	switch shell {
 	case ShellSyntaxPOSIX:
 		_, _ = fmt.Fprintln(r.stdout, "export AWS_SDK_LOAD_CONFIG=1")
-		_, _ = fmt.Fprintf(r.stdout, "export AWS_PROFILE=%q\n", profile)
+		_, _ = fmt.Fprintf(r.stdout, "export AWS_PROFILE=%s\n", shell.Quote(profile))
 		_, _ = fmt.Fprintln(r.stdout, "unset "+strings.Join(staticCredentialVars, " "))
 	case ShellSyntaxFish:
 		// fish の関数は出力を行のリストとして受け取り eval で 1 つに連結するため
 		// 行末の ; で連結後もコマンド境界が残るようにする
 		_, _ = fmt.Fprintln(r.stdout, "set -gx AWS_SDK_LOAD_CONFIG 1;")
-		_, _ = fmt.Fprintf(r.stdout, "set -gx AWS_PROFILE %s;\n", fishQuote(profile))
+		_, _ = fmt.Fprintf(r.stdout, "set -gx AWS_PROFILE %s;\n", shell.Quote(profile))
 		r.emitFishErase(staticCredentialVars)
 	default:
 		_, _ = fmt.Fprintln(r.stdout, ui.SuccessLine(fmt.Sprintf("Profile validated: %s", profile)))
@@ -242,12 +251,6 @@ func (r *Runner) emitFishErase(names []string) {
 	for _, name := range names {
 		_, _ = fmt.Fprintf(r.stdout, "set -q %s; and set -e -g %s;\n", name, name)
 	}
-}
-
-// fishQuote は fish の単一引用符で値を包む 単一引用符内で意味を持つのは \ と ' だけ
-func fishQuote(value string) string {
-	escaped := strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value)
-	return "'" + escaped + "'"
 }
 
 func (o RunOptions) validate() error {

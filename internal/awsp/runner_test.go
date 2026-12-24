@@ -74,7 +74,7 @@ func TestRunShellMode(t *testing.T) {
 	}
 
 	shellScript := stdout.String()
-	if !bytes.Contains([]byte(shellScript), []byte("export AWS_PROFILE=\"dev\"")) {
+	if !bytes.Contains([]byte(shellScript), []byte("export AWS_PROFILE='dev'")) {
 		t.Fatalf("shell 出力が不足: %s", shellScript)
 	}
 
@@ -236,7 +236,7 @@ func TestRunCredentialDaemonSkipsSDKAndLogin(t *testing.T) {
 	if loginCalled {
 		t.Fatal("daemon の profile で login が呼ばれた")
 	}
-	if !strings.Contains(stdout.String(), `export AWS_PROFILE="dev"`) {
+	if !strings.Contains(stdout.String(), `export AWS_PROFILE='dev'`) {
 		t.Fatalf("切り替えのコマンドが出ていない: %s", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "aws sso login --profile dev") {
