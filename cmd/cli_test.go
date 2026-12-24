@@ -28,11 +28,17 @@ import (
 // このファイルのテストは awsp を別のプロセスとして起動し 偽の AWS に向けて入口から出口まで流す
 // 標準出力・標準エラー・終了コードと 呼んだ API の順番を確かめる
 
+// asCLI は テストのバイナリを awsp として動かす印の環境変数 子や孫のプロセスにも引き継がれる
+// 起動した名前だけで見分けると Linux ではテスト全体を起動し直し続ける
+// (Linux の os.Executable はリンクの先を返すので init の関数が awsp ではなくテストのバイナリの名前で呼ぶ)
+const asCLI = "AWSP_TEST_AS_CLI"
+
 // TestMain は テストのバイナリを awsp とブラウザの代わりにも使う(cliEnv が別名のリンクを作る)
 func TestMain(m *testing.M) {
+	if os.Getenv(asCLI) == "" {
+		os.Exit(m.Run())
+	}
 	switch filepath.Base(os.Args[0]) {
-	case "awsp":
-		os.Exit(Execute())
 	case "open", "xdg-open":
 		// 認可 URL を開くと 承認したものとしてコールバックへ転送される
 		resp, err := http.Get(os.Args[1]) //nolint:gosec,noctx // 偽の AWS の URL だけを開く
@@ -41,9 +47,9 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		_ = resp.Body.Close()
-		os.Exit(0)
+	default:
+		os.Exit(Execute())
 	}
-	os.Exit(m.Run())
 }
 
 // 本物と取り違えない偽の値 どの出力にも出てはいけない
@@ -125,6 +131,7 @@ func (e *cliEnv) command(t *testing.T, extraEnv []string, args ...string) *exec.
 
 	command := exec.CommandContext(t.Context(), filepath.Join(e.bin, "awsp"), args...) //nolint:gosec // 自分のテストのバイナリ
 	command.Env = append([]string{
+		asCLI + "=1",
 		"HOME=" + e.home,
 		"PATH=" + e.bin + ":/usr/bin:/bin",
 		"AWS_ENDPOINT_URL_SSO_OIDC=" + e.url,
