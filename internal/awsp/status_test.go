@@ -3,6 +3,7 @@ package awsp
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,6 +296,18 @@ func TestBuildStatusReport_LegacySession(t *testing.T) {
 	}
 	if report.Sessions[0].StartURL != "https://legacy.awsapps.com/start" {
 		t.Fatalf("legacy セッションの StartURL が想定外: %s", report.Sessions[0].StartURL)
+	}
+
+	// --sso-session では選べないので profile 名を案内する
+	report, err = BuildStatusReport(awsconfig.Config{Profiles: profiles}, StatusOptions{CacheDir: cacheDir, Now: now.Add(2 * time.Hour)})
+	if err != nil {
+		t.Fatalf("BuildStatusReport が失敗: %v", err)
+	}
+	line, _ := PreflightLine(report)
+	for _, got := range []string{report.Sessions[0].Summary, line} {
+		if !strings.Contains(got, "'awsp login legacy-dev'") {
+			t.Errorf("案内のコマンドが想定外: %s", got)
+		}
 	}
 }
 

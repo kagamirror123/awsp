@@ -124,9 +124,9 @@ func PreflightLine(report StatusReport) (string, int) {
 	group := sessionsWithState(report.Sessions, report.Overall)
 	names := joinSessionNames(group)
 	// 対象が 1 つに決まるときだけ sso-session 名まで案内する
-	hint := loginHint("")
+	hint := "awsp login"
 	if len(group) == 1 {
-		hint = loginHint(group[0].Name)
+		hint = loginHint(group[0].Name, group[0].Profiles)
 	}
 
 	switch report.Overall {
@@ -222,14 +222,14 @@ func buildSessionStatus(cacheDir string, group sessionGroup, now time.Time, grac
 		StartURL: group.session.StartURL,
 		Region:   group.session.Region,
 		State:    eval.State,
-		Summary:  summarizeSession(group.session, eval),
+		Summary:  summarizeSession(group, eval),
 		Profiles: profiles,
 	}
 
 	if err != nil {
 		status.State = ssocache.StateError
 		status.Diagnostic = err.Error()
-		status.Summary = fmt.Sprintf("キャッシュを読めません。'%s' で再ログインしてください", loginHint(group.session.Name))
+		status.Summary = fmt.Sprintf("キャッシュを読めません。'%s' で再ログインしてください", loginHint(group.session.Name, profiles))
 	} else if eval.State != ssocache.StateUnknown {
 		expiresAt := eval.ExpiresAt
 		status.ExpiresAt = &expiresAt
@@ -241,8 +241,8 @@ func buildSessionStatus(cacheDir string, group sessionGroup, now time.Time, grac
 	return status
 }
 
-func summarizeSession(session awsconfig.SSOSession, eval ssocache.Evaluation) string {
-	hint := loginHint(session.Name)
+func summarizeSession(group sessionGroup, eval ssocache.Evaluation) string {
+	hint := loginHint(group.session.Name, group.profiles)
 
 	switch eval.State {
 	case ssocache.StateOK:
@@ -313,10 +313,11 @@ func joinSessionNames(sessions []SessionStatus) string {
 	return strings.Join(names, "、")
 }
 
-// loginHint は sso-session へログインするコマンドを返す 名前の無い legacy 形式では対象を付けない
-func loginHint(sessionName string) string {
+// loginHint は sso-session へログインするコマンドを返す
+// 名前の無い legacy 形式は --sso-session で選べないので 使っている profile を指す
+func loginHint(sessionName string, profiles []string) string {
 	if sessionName == "" {
-		return "awsp login"
+		return "awsp login " + profiles[0]
 	}
 	return "awsp login --sso-session " + sessionName
 }

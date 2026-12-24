@@ -134,7 +134,7 @@ func ResolveLoginSession(target LoginTarget, cfg awsconfig.Config) (awsconfig.SS
 			names = append(names, group.session.DisplayName())
 		}
 		return awsconfig.SSOSession{}, "", fmt.Errorf(
-			"sso-session が複数あります。どれか指定してください(--sso-session): %s",
+			"sso-session が複数あります。--sso-session か profile 名で指定してください: %s",
 			strings.Join(names, ", "),
 		)
 	}
