@@ -7,6 +7,8 @@ import (
 	"io"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
+
 	"github.com/kagamirror123/awsp/internal/awscli"
 )
 
@@ -48,7 +50,7 @@ func TestFetchCurrentIdentity_WithLoginFallback(t *testing.T) {
 	var lastLoginProfile string
 	deps := currentIdentityDeps{
 		CallerIdentity: func(_ context.Context, _ string) (awscli.Identity, error) {
-			return awscli.Identity{}, errors.New("SSOProviderInvalidToken: the SSO session has expired or is invalid")
+			return awscli.Identity{}, &ssocreds.InvalidTokenError{}
 		},
 		Login: func(_ context.Context, profile string, _ io.Writer) (awscli.Identity, error) {
 			lastLoginProfile = profile

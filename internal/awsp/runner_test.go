@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
+
 	"github.com/kagamirror123/awsp/internal/awscli"
 	"github.com/kagamirror123/awsp/internal/awsconfig"
 )
@@ -159,7 +161,7 @@ func TestRunLoginRetry(t *testing.T) {
 	stderr := &bytes.Buffer{}
 	aws := &stubAWSClient{
 		identity:      awscli.Identity{Account: "1", UserID: "u", ARN: "a"},
-		callerErrOnce: errors.New("token has expired"),
+		callerErrOnce: &ssocreds.TokenExpiredError{},
 	}
 
 	loginCount := 0
@@ -213,7 +215,7 @@ func TestRunCredentialDaemonSkipsSDKAndLogin(t *testing.T) {
 
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
-	aws := &stubAWSClient{callerErrOnce: errors.New("token has expired")}
+	aws := &stubAWSClient{callerErrOnce: &ssocreds.TokenExpiredError{}}
 	loginCalled := false
 
 	runner := NewRunner(RunnerOptions{

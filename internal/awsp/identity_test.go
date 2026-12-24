@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
+
 	"github.com/kagamirror123/awsp/internal/awscli"
 )
 
@@ -35,7 +37,7 @@ func TestWhoami_Success(t *testing.T) {
 func TestWhoami_AuthError(t *testing.T) {
 	t.Parallel()
 
-	client := fakeIdentityClient{err: errors.New("token has expired")}
+	client := fakeIdentityClient{err: &ssocreds.TokenExpiredError{}}
 
 	_, err := Whoami(context.Background(), client, "dev")
 	if err == nil {
