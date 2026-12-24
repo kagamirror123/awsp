@@ -67,10 +67,7 @@ func (f *Flow) waitDeviceCode(ctx context.Context) (Result, error) {
 		sleep = sleepContext
 	}
 
-	interval := f.Interval
-	if interval < 0 {
-		interval = 0
-	}
+	interval := max(f.Interval, 0)
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -90,16 +87,14 @@ func (f *Flow) waitDeviceCode(ctx context.Context) (Result, error) {
 			return f.persistToken(output)
 		}
 
-		var pending *ssooidctypes.AuthorizationPendingException
-		if errors.As(err, &pending) {
+		if _, ok := errors.AsType[*ssooidctypes.AuthorizationPendingException](err); ok {
 			if sleepErr := sleep(ctx, interval); sleepErr != nil {
 				return Result{}, sleepErr
 			}
 			continue
 		}
 
-		var slowDown *ssooidctypes.SlowDownException
-		if errors.As(err, &slowDown) {
+		if _, ok := errors.AsType[*ssooidctypes.SlowDownException](err); ok {
 			interval += 5 * time.Second
 			if sleepErr := sleep(ctx, interval); sleepErr != nil {
 				return Result{}, sleepErr

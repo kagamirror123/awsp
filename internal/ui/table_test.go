@@ -82,7 +82,7 @@ func TestTable_DropWhenNarrowDropsInOrderUntilItFits(t *testing.T) {
 		t.Fatalf("最優先で落ちるはずの Last used 列が残っている:\n%s", rendered)
 	}
 
-	for _, line := range strings.Split(rendered, "\n") {
+	for line := range strings.SplitSeq(rendered, "\n") {
 		if w := lipgloss.Width(line); w > 100 {
 			// 全部落としても収まらない場合は折り返しに任せてよいが
 			// このケースは残り列(Profile/State)で十分収まるはず

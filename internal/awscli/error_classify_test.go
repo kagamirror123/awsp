@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -78,9 +79,7 @@ func TestIsAuthRelatedError_FromSDK(t *testing.T) {
 
 			if tc.expiresAt != "" {
 				token := map[string]string{"accessToken": "a", "expiresAt": tc.expiresAt}
-				for key, value := range tc.fields {
-					token[key] = value
-				}
+				maps.Copy(token, tc.fields)
 				writeSSOToken(t, "corp", token)
 			}
 

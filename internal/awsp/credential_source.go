@@ -23,7 +23,7 @@ func resolveCredentialSource(cfg awsconfig.Config, name string) credentialSource
 	for {
 		profile, ok := cfg.Profile(name)
 		if !ok {
-			return credentialSource{Profile: awsconfig.Profile{Name: name}}
+			return credentialSource{Name: name}
 		}
 		if profile.SourceProfile == "" || visited[name] {
 			return ownCredentialSource(cfg, profile)

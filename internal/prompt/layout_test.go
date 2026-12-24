@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/kagamirror123/awsp/internal/ssocache"
 )
@@ -18,11 +17,9 @@ func realisticModel(t *testing.T, width, height int) tea.Model {
 	t.Helper()
 	expires := goldenNow.Add(time.Hour)
 	profiles := []awsp.ProfileInfo{{
-		Profile: awsconfig.Profile{
-			Name: "production-readonly-ap-northeast-1", Region: "ap-northeast-1",
-			SSOSession: "corporate", SSOAccountID: "123456789012", SSORoleName: "ReadOnlyAccess",
-			RoleARN: "arn:aws:iam::123456789012:role/production-readonly",
-		},
+		Name: "production-readonly-ap-northeast-1", Region: "ap-northeast-1",
+		SSOSession: "corporate", SSOAccountID: "123456789012", SSORoleName: "ReadOnlyAccess",
+		RoleARN:      "arn:aws:iam::123456789012:role/production-readonly",
 		SessionState: ssocache.StateOK, SessionExpiresAt: &expires, LastUsedAt: &goldenNow, CredentialExpiresAt: &expires,
 		Diagnostics: []string{strings.Repeat("キャッシュ診断 ", 15)},
 	}}
@@ -54,7 +51,7 @@ func TestLayoutFitsTerminalAndDetailsCanScroll(t *testing.T) {
 func TestSearchAcceptsQAndG(t *testing.T) {
 	for _, query := range []string{"qa", "gcp", "GCP"} {
 		t.Run(query, func(t *testing.T) {
-			var model tea.Model = newSelectModel(buildItems([]awsp.ProfileInfo{{Profile: awsconfig.Profile{Name: query}}, {Profile: awsconfig.Profile{Name: "prod"}}}))
+			var model tea.Model = newSelectModel(buildItems([]awsp.ProfileInfo{{Name: query}, {Name: "prod"}}))
 			if query == "qa" {
 				model = apply(t, model, tea.KeyPressMsg{Text: "/", Code: '/'})
 			}

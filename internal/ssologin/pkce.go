@@ -73,11 +73,7 @@ func (f *Flow) waitAuthCode(ctx context.Context) (Result, error) {
 
 	var deadline <-chan time.Time
 	if !f.ExpiresAt.IsZero() {
-		d := time.Until(f.ExpiresAt)
-		if d < 0 {
-			d = 0
-		}
-		timer := time.NewTimer(d)
+		timer := time.NewTimer(time.Until(f.ExpiresAt))
 		defer timer.Stop()
 		deadline = timer.C
 	}

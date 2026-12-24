@@ -212,7 +212,6 @@ func TestLogin_ConcurrentCallsStartDeviceFlowOnce(t *testing.T) {
 	results := make([]*sdkmcp.CallToolResult, 2)
 	wg.Add(2)
 	for i := range results {
-		i := i
 		go func() {
 			defer wg.Done()
 			res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{

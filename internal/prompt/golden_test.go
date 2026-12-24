@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/kagamirror123/awsp/internal/ssocache"
 )
@@ -32,25 +31,21 @@ func goldenProfiles() []awsp.ProfileInfo {
 
 	return []awsp.ProfileInfo{
 		{
-			Profile: awsconfig.Profile{
-				Name: "dev", Region: "us-west-2",
-				SSOSession: "corp", SSOAccountID: "111122223333", SSORoleName: "AdministratorAccess",
-			},
+			Name: "dev", Region: "us-west-2",
+			SSOSession: "corp", SSOAccountID: "111122223333", SSORoleName: "AdministratorAccess",
 			SessionState:     ssocache.StateOK,
 			SessionExpiresAt: &okExpires,
 		},
 		{
-			Profile: awsconfig.Profile{
-				Name: "prod", Region: "ap-northeast-1",
-				SSOSession: "corp", SSOAccountID: "444455556666", SSORoleName: "ReadOnlyAccess",
-			},
+			Name: "prod", Region: "ap-northeast-1",
+			SSOSession: "corp", SSOAccountID: "444455556666", SSORoleName: "ReadOnlyAccess",
 			SessionState:     ssocache.StateError,
 			SessionExpiresAt: &errExpires,
 		},
-		{Profile: awsconfig.Profile{
+		{
 			Name: "legacy", Region: "ap-northeast-1",
 			RoleARN: "arn:aws:iam::999999999999:role/ReadOnly", SourceProfile: "base",
-		}},
+		},
 	}
 }
 

@@ -79,8 +79,7 @@ func Execute() int {
 		return 0
 	}
 
-	var typed *cliError
-	if errors.As(err, &typed) {
+	if typed, ok := errors.AsType[*cliError](err); ok {
 		return typed.code
 	}
 

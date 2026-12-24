@@ -11,6 +11,8 @@ linters:
     - gosec
     - ineffassign
     - misspell
+    # Go を上げたとき 新しい書き方に直せる所を知らせる(golangci-lint run --fix で直る)
+    - modernize
     - revive
     - staticcheck
     - unused

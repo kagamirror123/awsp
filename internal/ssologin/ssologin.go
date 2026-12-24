@@ -153,12 +153,10 @@ func (f *Flow) Wait(ctx context.Context) (Result, error) {
 // describeTokenError は CreateToken の既知のエラーを利用者向けメッセージに変換する
 // 変換できた場合だけ ok=true を返す
 func describeTokenError(err error) (message string, ok bool) {
-	var expired *ssooidctypes.ExpiredTokenException
-	if errors.As(err, &expired) {
+	if _, ok := errors.AsType[*ssooidctypes.ExpiredTokenException](err); ok {
 		return "承認の期限切れです: 'awsp login' をやり直してください", true
 	}
-	var denied *ssooidctypes.AccessDeniedException
-	if errors.As(err, &denied) {
+	if _, ok := errors.AsType[*ssooidctypes.AccessDeniedException](err); ok {
 		return "ログイン承認が拒否されました: 'awsp login' をやり直してください", true
 	}
 	return "", false

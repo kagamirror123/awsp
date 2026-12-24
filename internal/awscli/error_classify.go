@@ -22,16 +22,14 @@ var authErrorCodes = []string{
 // 通信の失敗や AWS 側の障害は false にして 無駄なログインを始めない
 func IsAuthRelatedError(err error) bool {
 	// トークンのキャッシュが無いか壊れている sso-session を使わない旧形式では期限切れもここに入る
-	var invalid *ssocreds.InvalidTokenError
-	if errors.As(err, &invalid) {
+	if _, ok := errors.AsType[*ssocreds.InvalidTokenError](err); ok {
 		return true
 	}
 
 	var apiErr smithy.APIError
 
 	// 期限切れで更新もできない Err は更新に失敗した理由で refreshToken が無ければ nil
-	var expired *ssocreds.TokenExpiredError
-	if errors.As(err, &expired) {
+	if expired, ok := errors.AsType[*ssocreds.TokenExpiredError](err); ok {
 		return expired.Err == nil || errors.As(expired.Err, &apiErr) && apiErr.ErrorFault() == smithy.FaultClient
 	}
 

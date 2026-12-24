@@ -75,7 +75,6 @@ func TestShouldStartFiltering(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := shouldStartFiltering(tc.msg, tc.mode); got != tc.want {
@@ -111,7 +110,6 @@ func TestIsNavigationKey(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if got := isNavigationKey(tc.msg); got != tc.want {
