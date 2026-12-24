@@ -6,15 +6,16 @@ name: Dependabot auto-merge
 on:
   pull_request:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   automerge:
     name: Enable auto-merge
     runs-on: ubuntu-latest
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'kagamirror123/awsp'
+    permissions:
+      contents: write # マージを予約する
+      pull-requests: write
 
     steps:
       # Dependabot が出すのは Actions の更新だけ(D39)。CI が通れば squash でマージする
