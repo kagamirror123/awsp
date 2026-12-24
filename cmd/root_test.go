@@ -55,12 +55,12 @@ func TestEnsureKnownProfile(t *testing.T) {
 }
 
 func TestResolveConfigFilePath(t *testing.T) {
-	t.Run("AWS_CONFIG_FILE が優先される", func(t *testing.T) {
-		t.Setenv("AWS_CONFIG_FILE", "/tmp/custom-aws-config")
+	t.Run("AWS_CONFIG_FILE は SDK と同じくそのまま使う", func(t *testing.T) {
+		const path = "/tmp/末尾に空白のある config "
+		t.Setenv("AWS_CONFIG_FILE", path)
 
-		got := resolveConfigFilePath()
-		if got != "/tmp/custom-aws-config" {
-			t.Fatalf("AWS_CONFIG_FILE が尊重されていない: %s", got)
+		if got := resolveConfigFilePath(); got != path {
+			t.Fatalf("want=%q got=%q", path, got)
 		}
 	})
 

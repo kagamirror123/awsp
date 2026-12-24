@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -313,11 +314,9 @@ func newCompletionCmd(rootCmd *cobra.Command) *cobra.Command {
 
 // resolveConfigFilePath は AWS config ファイルのパスを決める(D5)
 // AWS_CONFIG_FILE が設定されていればそれを優先し 未設定なら SDK 標準の ~/.aws/config を使う
+// 値は SDK と同じくそのまま使う 前後の空白を落とすと 表示と認証で違うファイルを読む
 func resolveConfigFilePath() string {
-	if path := strings.TrimSpace(os.Getenv("AWS_CONFIG_FILE")); path != "" {
-		return path
-	}
-	return awssdkconfig.DefaultSharedConfigFilename()
+	return cmp.Or(os.Getenv("AWS_CONFIG_FILE"), awssdkconfig.DefaultSharedConfigFilename())
 }
 
 func newProfileStore() *awsconfig.ProfileStore {

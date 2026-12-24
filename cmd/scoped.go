@@ -104,7 +104,7 @@ func newScopedCmd() *cobra.Command {
 			}
 
 			if sourceConfig == "" {
-				sourceConfig = strings.TrimSpace(os.Getenv(scopedConfigFileEnv))
+				sourceConfig = os.Getenv(scopedConfigFileEnv)
 			}
 			sourceConfig = expandHome(sourceConfig)
 			store := newProfileStore()
