@@ -16,19 +16,20 @@ on:
     - cron: "0 1-9 * * 1-5"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   tag:
     name: Tag next patch
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # タグを push する
     outputs:
       tag: ${{ steps.bump.outputs.tag }}
 
     steps:
       - name: Checkout main
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           ref: main
           fetch-depth: 0
@@ -70,4 +71,5 @@ jobs:
     permissions:
       contents: write
     # HOMEBREW_TAP_GITHUB_TOKEN を呼び先へ渡す(D28)
-    secrets: inherit
+    secrets:
+      HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}

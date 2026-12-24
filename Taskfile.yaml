@@ -11,8 +11,6 @@ vars:
 
   EXEC_PREFIX: '{{if eq .HAS_MISE "1"}}mise exec -- {{end}}'
   GO_CMD: '{{.EXEC_PREFIX}}go'
-  GOFUMPT_CMD: '{{.EXEC_PREFIX}}gofumpt'
-  GOIMPORTS_CMD: '{{.EXEC_PREFIX}}goimports'
   GOLANGCI_CMD: '{{.EXEC_PREFIX}}golangci-lint'
   GORELEASER_CMD: '{{.EXEC_PREFIX}}goreleaser'
 
@@ -26,8 +24,6 @@ tasks:
     desc: 使用ツールとバージョンを確認
     cmds:
       - '{{.GO_CMD}} version'
-      - '{{.GOFUMPT_CMD}} --version || true'
-      - '{{.GOIMPORTS_CMD}} </dev/null >/dev/null 2>&1 && echo "goimports ready" || true'
       - '{{.GOLANGCI_CMD}} version || true'
       - '{{.GORELEASER_CMD}} --version || true'
 
@@ -37,46 +33,21 @@ tasks:
       - '{{.GO_CMD}} mod tidy'
 
   fmt:
-    desc: gofumpt と goimports で整形
+    desc: gofumpt と goimports で整形(golangci-lint が両方を持つ)
     aliases:
       - format
-    preconditions:
-      - sh: '{{.GOFUMPT_CMD}} --version >/dev/null 2>&1'
-        msg: 'gofumpt が見つかりません: `mise install` を実行してください(版は mise.toml。D40)'
-      - sh: '{{.GOIMPORTS_CMD}} </dev/null >/dev/null 2>&1'
-        msg: 'goimports が見つかりません: `mise install` を実行してください(版は mise.toml。D40)'
     cmds:
-      - find . -name '*.go' -not -path './vendor/*' -print0 | xargs -0 {{.GOFUMPT_CMD}} -w
-      - find . -name '*.go' -not -path './vendor/*' -print0 | xargs -0 {{.GOIMPORTS_CMD}} -w
-
-  fmt-check:
-    desc: 整形差分を確認
-    preconditions:
-      - sh: '{{.GOFUMPT_CMD}} --version >/dev/null 2>&1'
-        msg: 'gofumpt が見つかりません: `mise install` を実行してください(版は mise.toml。D40)'
-      - sh: '{{.GOIMPORTS_CMD}} </dev/null >/dev/null 2>&1'
-        msg: 'goimports が見つかりません: `mise install` を実行してください(版は mise.toml。D40)'
-    cmds:
-      - test -z "$(find . -name '*.go' -not -path './vendor/*' -print0 | xargs -0 {{.GOFUMPT_CMD}} -l)"
-      - test -z "$(find . -name '*.go' -not -path './vendor/*' -print0 | xargs -0 {{.GOIMPORTS_CMD}} -l)"
-
-  vet:
-    desc: go vet を実行
-    cmds:
-      - '{{.GO_CMD}} vet ./...'
+      - '{{.GOLANGCI_CMD}} fmt ./...'
 
   lint:
-    desc: golangci-lint を実行
-    preconditions:
-      - sh: '{{.GOLANGCI_CMD}} version >/dev/null 2>&1'
-        msg: 'golangci-lint が見つかりません: `mise install` を実行してください(版は mise.toml。D40)'
+    desc: 整形の差分・go vet・lint をまとめて確認
     cmds:
       - '{{.GOLANGCI_CMD}} run ./...'
 
   test:
-    desc: テストを実行
+    desc: テストを実行(ログインの合流など並行処理があるため競合も調べる)
     cmds:
-      - '{{.GO_CMD}} test ./...'
+      - '{{.GO_CMD}} test -race ./...'
 
   build:
     desc: バイナリをビルド
@@ -90,7 +61,7 @@ tasks:
       - bin/awsp
     cmds:
       - mkdir -p bin
-      - '{{.GO_CMD}} build -o ./bin/awsp ./main.go'
+      - '{{.GO_CMD}} build -o ./bin/awsp .'
 
   run:
     desc: awsp を実行
@@ -98,28 +69,20 @@ tasks:
       - '{{.GO_CMD}} run ./ {{.CLI_ARGS}}'
 
   check:
-    desc: CI 相当の検証を実行
+    desc: 検証をまとめて実行(CI もこれを流す)
     aliases:
       - ci
-    cmds:
-      - task: fmt-check
-      - task: vet
-      - task: lint
-      - task: test
+    deps:
+      - lint
+      - test
 
   release-check:
     desc: GoReleaser 設定を検証
-    preconditions:
-      - sh: '{{.GORELEASER_CMD}} --version >/dev/null 2>&1'
-        msg: 'goreleaser が見つかりません: `mise install` を実行してください(版は mise.toml。D40)'
     cmds:
       - '{{.GORELEASER_CMD}} check'
 
   release-snapshot:
     desc: 公開せずにリリース成果物を生成
-    preconditions:
-      - sh: '{{.GORELEASER_CMD}} --version >/dev/null 2>&1'
-        msg: 'goreleaser が見つかりません: `mise install` を実行してください(版は mise.toml。D40)'
     cmds:
       - '{{.GORELEASER_CMD}} release --clean --snapshot --skip=publish'
 

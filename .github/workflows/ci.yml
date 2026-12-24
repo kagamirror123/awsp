@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     name: CI / Lint and Test
@@ -13,22 +16,14 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       # go と開発ツールは mise.toml の版を入れる(D40)
       - name: Setup tools
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        uses: jdx/mise-action@v5.6.2
 
-      - name: Verify formatting
-        run: |
-          test -z "$(find . -name '*.go' -not -path './vendor/*' -print0 | xargs -0 gofumpt -l)"
-          test -z "$(find . -name '*.go' -not -path './vendor/*' -print0 | xargs -0 goimports -l)"
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Lint
-        run: golangci-lint run ./...
-
-      - name: Test
-        run: go test ./...
+      # 検証の中身は Taskfile に1か所だけ書き 手元と CI で同じものを流す(D44)
+      - name: Check
+        run: task check

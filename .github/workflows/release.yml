@@ -6,39 +6,36 @@ on:
       - "v*"
   # auto-release.yml から同じ実行内で呼ぶための入口(D26)
   workflow_call:
+    secrets:
+      HOMEBREW_TAP_GITHUB_TOKEN:
+        required: true
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   release:
     name: Build and Publish
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      # go は CI と同じ mise.toml の版を使う(D40)。配布物を作るジョブではキャッシュを復元しない
+      # go・GoReleaser・syft(SBOM の生成。D27)も CI と同じく mise.toml の版を使う(D40)。配布物を作るジョブではキャッシュを復元しない
       # (キャッシュに混ざった物が成果物に入るのを防ぐ。mise-action の README の勧め)
-      - name: Setup Go
-        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Setup tools
+        uses: jdx/mise-action@v5.6.2
         with:
-          install_args: go
+          install_args: go goreleaser syft
           cache: false
 
-      # SBOM の生成に使う(D27)
-      - name: Install syft
-        uses: anchore/sbom-action/download-syft@v0
-
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
-        with:
-          distribution: goreleaser
-          version: "~> v2"
-          args: release --clean
+        run: goreleaser release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Homebrew tap(kagamirror123/homebrew-tap)へ cask を push するための fine-grained PAT(D28)

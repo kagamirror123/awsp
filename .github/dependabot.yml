@@ -11,6 +11,9 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Tokyo
+    # 公開から日の浅い版は取り込まない。人が見ずにマージするので 乗っ取られた版が気づかれるまで待つ
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns:
