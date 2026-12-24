@@ -6,6 +6,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kagamirror123/awsp/internal/awsp"
+	"github.com/kagamirror123/awsp/internal/ssocache"
 )
 
 // ListProfilesInput は list_profiles ツールの入力(パラメータなし)
@@ -21,12 +22,11 @@ func (h *handlers) listProfiles(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 		return nil, awsp.ProfileList{}, err
 	}
 
-	list, err := awsp.BuildProfileList(cfg.Profiles, cfg.Sessions, awsp.ProfileListOptions{
-		ConfigFile:     h.deps.Profiles.ConfigPath(),
+	list, err := awsp.BuildProfileList(cfg, awsp.ProfileListOptions{
 		CurrentProfile: h.deps.currentProfile(),
 		SSOCacheDir:    h.deps.SSOCacheDir,
 		CLICacheDir:    h.deps.CLICacheDir,
-		Grace:          defaultGrace,
+		Grace:          ssocache.DefaultGrace,
 		Now:            h.deps.now(),
 	})
 	if err != nil {

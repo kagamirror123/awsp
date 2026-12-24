@@ -39,7 +39,7 @@ type LoginResult struct {
 	// ExpiresAt はアクセストークンの有効期限
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	// Identity は対象 profile が分かった場合の caller identity
-	Identity *Identity `json:"identity,omitempty"`
+	Identity *awscli.Identity `json:"identity,omitempty"`
 }
 
 // LoginTarget は awsp login の対象指定 Profile と SSOSessionName は同時に指定しない
@@ -56,9 +56,9 @@ type LoginOptions struct {
 	OnStarted func(*ssologin.Flow, ssocache.EvaluationState)
 	// CacheDir は sso/cache のディレクトリ 未指定時は ssocache.DefaultCacheDir()
 	CacheDir string
-	// Grace は失効後に自動更新を見込む猶予時間(D18 既定 8h)
+	// Grace は失効後に自動更新を見込む猶予時間 未指定時は ssocache.DefaultGrace
 	Grace time.Duration
-	// Timeout は開始・承認待ち・identity 確認全体の上限時間(既定 5m)
+	// Timeout は開始・承認待ち・identity 確認全体の上限時間 未指定時は DefaultLoginTimeout
 	Timeout time.Duration
 	// OpenBrowser は認可 URL を開く関数 未指定時は OS 標準のオープンコマンド
 	OpenBrowser func(url string) error
@@ -78,6 +78,9 @@ type LoginOptions struct {
 	cacheWatchInterval time.Duration
 }
 
+// DefaultLoginTimeout は開始・承認待ち・identity 確認全体の上限時間の既定値
+const DefaultLoginTimeout = 5 * time.Minute
+
 // defaultCacheWatchInterval は承認待ちの間にトークンキャッシュを読み直す既定の間隔(D35)
 const defaultCacheWatchInterval = 2 * time.Second
 
@@ -95,59 +98,56 @@ type LoginDeps struct {
 // target が空の場合は config の sso-session が 1 つならそれを使い
 // 複数あれば候補を列挙したエラーを返す
 // 戻り値の 2 番目は target が profile 名だった場合のその profile 名(ログイン後の identity 確認に使う)
-func ResolveLoginSession(
-	target LoginTarget,
-	profiles []awsconfig.Profile,
-	sessions []awsconfig.SSOSession,
-) (awsconfig.SSOSession, string, error) {
+func ResolveLoginSession(target LoginTarget, cfg awsconfig.Config) (awsconfig.SSOSession, string, error) {
 	if target.Profile != "" && target.SSOSessionName != "" {
 		return awsconfig.SSOSession{}, "", errors.New("profile と --sso-session は同時に指定できません")
 	}
 
 	if target.Profile != "" {
-		for _, profile := range profiles {
-			if profile.Name != target.Profile {
-				continue
-			}
-			session, ok := awsconfig.ResolveSession(profile, sessions)
-			if !ok {
-				return awsconfig.SSOSession{}, "", fmt.Errorf("profile %q は SSO を使っていません", target.Profile)
-			}
-			return session, target.Profile, nil
+		profile, ok := cfg.Profile(target.Profile)
+		if !ok {
+			return awsconfig.SSOSession{}, "", ProfileNotFoundError(target.Profile)
 		}
-		return awsconfig.SSOSession{}, "", fmt.Errorf(
-			"指定プロファイルが見つかりません: %s: `awsp list` で確認してください", target.Profile,
-		)
+		session, ok := awsconfig.ResolveSession(profile, cfg.Sessions)
+		if !ok {
+			return awsconfig.SSOSession{}, "", fmt.Errorf("profile %q は SSO を使っていません", target.Profile)
+		}
+		return session, target.Profile, nil
 	}
 
 	if target.SSOSessionName != "" {
-		for _, session := range sessions {
+		for _, session := range cfg.Sessions {
 			if session.Name == target.SSOSessionName {
 				return session, "", nil
 			}
 		}
 		return awsconfig.SSOSession{}, "", fmt.Errorf(
-			"sso-session %q が見つかりません: ~/.aws/config の [sso-session %s] を確認してください",
-			target.SSOSessionName, target.SSOSessionName,
+			"sso-session %q が見つかりません: %s の [sso-session %s] を確認してください",
+			target.SSOSessionName, cfg.Path, target.SSOSessionName,
 		)
 	}
 
-	candidates := distinctSessions(profiles, sessions)
-	switch len(candidates) {
+	groups := groupSessions(cfg)
+	switch len(groups) {
 	case 0:
-		return awsconfig.SSOSession{}, "", errors.New("config に sso-session がありません: ~/.aws/config を確認してください")
+		return awsconfig.SSOSession{}, "", fmt.Errorf("config に sso-session がありません: %s を確認してください", cfg.Path)
 	case 1:
-		return candidates[0], "", nil
+		return groups[0].session, "", nil
 	default:
-		names := make([]string, 0, len(candidates))
-		for _, s := range candidates {
-			names = append(names, displayNameForSession(s))
+		names := make([]string, 0, len(groups))
+		for _, group := range groups {
+			names = append(names, group.session.DisplayName())
 		}
 		return awsconfig.SSOSession{}, "", fmt.Errorf(
 			"sso-session が複数あります。どれか指定してください(--sso-session): %s",
 			strings.Join(names, ", "),
 		)
 	}
+}
+
+// ProfileNotFoundError は config に無い profile を指定されたときのエラー
+func ProfileNotFoundError(name string) error {
+	return fmt.Errorf("指定プロファイルが見つかりません: %s: `awsp list` で確認してください", name)
 }
 
 // Login は SSO セッションを確立する 既に有効なセッションであれば
@@ -170,12 +170,12 @@ func Login(ctx context.Context, session awsconfig.SSOSession, profile string, de
 
 	grace := opts.Grace
 	if grace <= 0 {
-		grace = 8 * time.Hour
+		grace = ssocache.DefaultGrace
 	}
 
 	timeout := opts.Timeout
 	if timeout <= 0 {
-		timeout = 5 * time.Minute
+		timeout = DefaultLoginTimeout
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -348,7 +348,7 @@ func finishLogin(
 		Status:        "ok",
 		Message:       "SSO セッションは有効です",
 		SchemaVersion: 1,
-		Session:       displayNameForSession(session),
+		Session:       session.DisplayName(),
 		State:         state,
 		ExpiresAt:     expiresAt,
 	}

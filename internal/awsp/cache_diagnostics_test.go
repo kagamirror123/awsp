@@ -20,14 +20,14 @@ func TestCacheFailureIsLocalized(t *testing.T) {
 	if err := os.WriteFile(ssocache.RoleCredentialPath(roles, ssocache.RoleCredentialKey{SessionName: "broken", AccountID: "123", RoleName: "ReadOnly"}), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	list, err := BuildProfileList(profiles, sessions, ProfileListOptions{SSOCacheDir: cache, CLICacheDir: roles})
+	list, err := BuildProfileList(awsconfig.Config{Profiles: profiles, Sessions: sessions}, ProfileListOptions{SSOCacheDir: cache, CLICacheDir: roles})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list.Profiles) != 3 || list.Profiles[0].SessionState != ssocache.StateError || len(list.Profiles[0].Diagnostics) != 2 || list.Profiles[0].SessionExpiresAt != nil || list.Profiles[1].SessionState != ssocache.StateOK || list.Profiles[2].SessionState != "" {
 		t.Fatalf("list=%+v", list)
 	}
-	report, err := BuildStatusReport(profiles, sessions, StatusOptions{CacheDir: cache})
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles, Sessions: sessions}, StatusOptions{CacheDir: cache})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,14 +46,14 @@ func TestLegacyTokenCannotPromiseRefresh(t *testing.T) {
 	cache := t.TempDir()
 	profile := awsconfig.Profile{Name: "legacy", SSOStartURL: "https://example.invalid/start", SSORegion: "us-west-2"}
 	writeTokenFixture(t, cache, profile.SSOStartURL, `{"expiresAt":"`+now.Add(-time.Minute).Format(time.RFC3339)+`","refreshToken":"test"}`)
-	report, err := BuildStatusReport([]awsconfig.Profile{profile}, nil, StatusOptions{CacheDir: cache, Now: now, Grace: 8 * time.Hour})
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: []awsconfig.Profile{profile}}, StatusOptions{CacheDir: cache, Now: now, Grace: 8 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, code := PreflightLine(report); code != 1 || report.Overall != ssocache.StateError {
 		t.Fatalf("report=%+v", report)
 	}
-	list, err := BuildProfileList([]awsconfig.Profile{profile}, nil, ProfileListOptions{SSOCacheDir: cache, Now: now, Grace: 8 * time.Hour})
+	list, err := BuildProfileList(awsconfig.Config{Profiles: []awsconfig.Profile{profile}}, ProfileListOptions{SSOCacheDir: cache, Now: now, Grace: 8 * time.Hour})
 	if err != nil || list.Profiles[0].SessionState != ssocache.StateError {
 		t.Fatalf("list=%+v err=%v", list, err)
 	}

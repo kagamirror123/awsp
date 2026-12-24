@@ -12,14 +12,10 @@ import (
 	"github.com/kagamirror123/awsp/internal/ssologin"
 )
 
-// defaultGrace は失効後に自動更新を見込む猶予時間の既定値(D18)
-const defaultGrace = 8 * time.Hour
-
 // ProfileStore は AWS config から profile と sso-session を読み取る
 // *awsconfig.ProfileStore がそのままこれを満たす テストではフェイクに差し替える
 type ProfileStore interface {
 	Load(ctx context.Context) (awsconfig.Config, error)
-	ConfigPath() string
 }
 
 // Deps は MCP サーバーが使う外部依存をまとめる

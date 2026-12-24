@@ -50,9 +50,7 @@ func newLoginCmdWithRunner(opts *rootOptions, runLogin loginRunner) *cobra.Comma
 			}
 
 			session, profile, err := awsp.ResolveLoginSession(
-				awsp.LoginTarget{Profile: profileArg, SSOSessionName: ssoSessionName},
-				cfg.Profiles,
-				cfg.Sessions,
+				awsp.LoginTarget{Profile: profileArg, SSOSessionName: ssoSessionName}, cfg,
 			)
 			if err != nil {
 				return err
@@ -88,7 +86,7 @@ func newLoginCmdWithRunner(opts *rootOptions, runLogin loginRunner) *cobra.Comma
 	}
 
 	cmd.Flags().StringVar(&ssoSessionName, "sso-session", "", "対象の sso-session 名")
-	cmd.Flags().DurationVar(&timeout, "timeout", 5*time.Minute, "承認待ちの上限時間")
+	cmd.Flags().DurationVar(&timeout, "timeout", awsp.DefaultLoginTimeout, "承認待ちの上限時間")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "ブラウザを開かず URL(device code なら Code も)の表示だけ行う")
 	cmd.Flags().BoolVar(&force, "force", false, "有効なセッションが残っていてもログインし直す")
 	cmd.Flags().BoolVar(

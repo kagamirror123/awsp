@@ -16,12 +16,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/kagamirror123/awsp/internal/ssocache"
 )
-
-// UnsetOption は環境変数解除を表す擬似プロファイル
-const UnsetOption = "(unset)"
 
 // Selector はインタラクティブなプロファイル選択を提供する
 // 左に一覧 右に詳細を表示する
@@ -50,7 +48,7 @@ func NewSelectorWithIO(input io.Reader, output io.Writer) *Selector {
 }
 
 // Select は候補を表示して 1 つ選択する
-func (s *Selector) Select(ctx context.Context, profiles []awsp.Profile) (string, error) {
+func (s *Selector) Select(ctx context.Context, profiles []awsp.ProfileInfo) (string, error) {
 	model := newSelectModel(buildItems(profiles))
 	model.setCurrentProfile(os.Getenv("AWS_PROFILE"))
 	program := tea.NewProgram(
@@ -81,9 +79,9 @@ func (s *Selector) Select(ctx context.Context, profiles []awsp.Profile) (string,
 	return finalModel.selected, nil
 }
 
-func buildItems(profiles []awsp.Profile) []list.Item {
+func buildItems(profiles []awsp.ProfileInfo) []list.Item {
 	items := make([]list.Item, 0, len(profiles)+1)
-	items = append(items, profileItem{profile: awsp.Profile{Name: UnsetOption}})
+	items = append(items, profileItem{profile: awsp.ProfileInfo{Profile: awsconfig.Profile{Name: awsp.UnsetSelection}}})
 	for _, profile := range profiles {
 		items = append(items, profileItem{profile: profile})
 	}
@@ -91,7 +89,7 @@ func buildItems(profiles []awsp.Profile) []list.Item {
 }
 
 type profileItem struct {
-	profile awsp.Profile
+	profile awsp.ProfileInfo
 	current bool
 }
 
@@ -348,7 +346,7 @@ func (m selectModel) detailLines(width int) []string {
 // setCurrentProfile は環境から渡された現在値を表示し、初期カーソルを合わせる。
 func (m *selectModel) setCurrentProfile(name string) {
 	if name == "" {
-		name = UnsetOption
+		name = awsp.UnsetSelection
 	}
 	items := m.list.Items()
 	selected := 0
@@ -375,7 +373,7 @@ func (m selectModel) renderDetail() string {
 		return detailMutedStyle.Render("🔍 条件に一致するプロファイルがありません")
 	}
 
-	if profile.Name == UnsetOption {
+	if profile.Name == awsp.UnsetSelection {
 		body := []string{
 			detailTitleStyle.Render("🧹 Unset mode"),
 			detailMutedStyle.Render("現在の環境変数を解除"),
@@ -432,11 +430,11 @@ func fallbackTime(t *time.Time, location *time.Location) string {
 
 // sessionStateLabel は sso-session の状態を文字列にする SSO を使わない profile は "-"(D9)
 // AWS Credential Daemon が持つセッションは awsp が判定しないので "daemon"(D42)
-func sessionStateLabel(p awsp.Profile) string {
+func sessionStateLabel(p awsp.ProfileInfo) string {
 	if !p.IsSSO() {
 		return "-"
 	}
-	if p.CredentialDaemon {
+	if p.InDaemon {
 		return daemonStateLabel
 	}
 	if p.SessionState == "" {
@@ -451,13 +449,13 @@ const daemonStateLabel = "daemon"
 // stateMarker は D9 の一覧行/詳細で使う状態マークを返す
 // SSO セッションの状態は ok 🟢 / warning 🟡 / error 🔴 / unknown ⚪ SSO を使わない profile は 🪪
 // AWS Credential Daemon が持つセッションは 🔐(D42)
-func stateMarker(p awsp.Profile) string {
+func stateMarker(p awsp.ProfileInfo) string {
 	switch {
-	case p.Name == UnsetOption:
+	case p.Name == awsp.UnsetSelection:
 		return "🧹"
 	case !p.IsSSO():
 		return "🪪"
-	case p.CredentialDaemon:
+	case p.InDaemon:
 		return "🔐"
 	default:
 		switch p.SessionState {
@@ -508,10 +506,10 @@ func resolvePaneSize(width int, height int) listPaneSize {
 	}
 }
 
-func currentProfile(item list.Item) (awsp.Profile, bool) {
+func currentProfile(item list.Item) (awsp.ProfileInfo, bool) {
 	profile, ok := item.(profileItem)
 	if !ok {
-		return awsp.Profile{}, false
+		return awsp.ProfileInfo{}, false
 	}
 	return profile.profile, true
 }

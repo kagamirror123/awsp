@@ -25,11 +25,7 @@ type fakeProfileStore struct {
 }
 
 func (f *fakeProfileStore) Load(context.Context) (awsconfig.Config, error) {
-	return awsconfig.Config{Profiles: f.profiles, Sessions: f.sessions}, nil
-}
-
-func (f *fakeProfileStore) ConfigPath() string {
-	return f.configPath
+	return awsconfig.Config{Path: f.configPath, Profiles: f.profiles, Sessions: f.sessions}, nil
 }
 
 // fakeAWSClient は awsp.AWSIdentityClient を満たすテスト用フェイク STS は一切叩かない
@@ -53,6 +49,7 @@ func (f *fakeAWSClient) CallerIdentity(_ context.Context, profile string) (awscl
 	if !ok {
 		return awscli.Identity{}, errors.New("fakeAWSClient: 未登録の profile: " + profile)
 	}
+	identity.Profile = profile
 	return identity, nil
 }
 

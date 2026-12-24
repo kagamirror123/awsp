@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 
 	"charm.land/fang/v2"
@@ -350,7 +349,7 @@ func ensureKnownProfile(ctx context.Context, profile string, source string) (aws
 		return awsconfig.Config{}, err
 	}
 
-	if slices.ContainsFunc(cfg.Profiles, func(p awsconfig.Profile) bool { return p.Name == profile }) {
+	if _, ok := cfg.Profile(profile); ok {
 		return cfg, nil
 	}
 

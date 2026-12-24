@@ -152,11 +152,10 @@ func TestAuthStatus_MatchesBuildStatusReport(t *testing.T) {
 	var got awsp.StatusReport
 	decodeStructured(t, res.StructuredContent, &got)
 
-	want, err := awsp.BuildStatusReport(profiles, sessions, awsp.StatusOptions{
-		ConfigFile: "/tmp/config",
-		CacheDir:   ssoCacheDir,
-		Grace:      defaultGrace,
-		Now:        now,
+	want, err := awsp.BuildStatusReport(awsconfig.Config{Path: "/tmp/config", Profiles: profiles, Sessions: sessions}, awsp.StatusOptions{
+		CacheDir: ssoCacheDir,
+		Grace:    ssocache.DefaultGrace,
+		Now:      now,
 	})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)
@@ -291,7 +290,7 @@ func TestWhoami_Success(t *testing.T) {
 		t.Fatalf("whoami が IsError を返した: %+v", res.Content)
 	}
 
-	var got awsp.Identity
+	var got awscli.Identity
 	decodeStructured(t, res.StructuredContent, &got)
 	if got.Account != "123456789012" || got.Profile != "dev" {
 		t.Fatalf("Identity が想定外: %+v", got)

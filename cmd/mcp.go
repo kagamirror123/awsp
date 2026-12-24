@@ -30,7 +30,7 @@ func newMCPCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cliCacheDir, err := cliCacheDirOrEmpty()
+			cliCacheDir, err := ssocache.DefaultCLICacheDir()
 			if err != nil {
 				return err
 			}

@@ -32,6 +32,9 @@ const (
 	StateUnknown EvaluationState = "unknown"
 )
 
+// DefaultGrace は失効後に自動更新を見込む猶予時間の既定値(D18)
+const DefaultGrace = 8 * time.Hour
+
 // TokenMeta は sso/cache のトークンファイルから読んだ最小限の情報
 // トークン値そのものは保持しない
 type TokenMeta struct {
@@ -58,11 +61,20 @@ type Evaluation struct {
 
 // DefaultCacheDir は sso トークンキャッシュの既定ディレクトリを返す
 func DefaultCacheDir() (string, error) {
+	return awsCacheDir("sso")
+}
+
+// DefaultCLICacheDir は AWS CLI のロール認証情報キャッシュの既定ディレクトリを返す(§6.2)
+func DefaultCLICacheDir() (string, error) {
+	return awsCacheDir("cli")
+}
+
+func awsCacheDir(owner string) (string, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("ホームディレクトリを取得できません: %w", err)
 	}
-	return filepath.Join(homeDir, ".aws", "sso", "cache"), nil
+	return filepath.Join(homeDir, ".aws", owner, "cache"), nil
 }
 
 // TokenPath は sso/cache のトークンファイルパスを返す
@@ -103,7 +115,7 @@ func ReadTokenMeta(path string) (TokenMeta, error) {
 }
 
 // Evaluate は TokenMeta と現在時刻から SSO セッションの状態を判定する
-// grace は期限切れ後に refreshToken による自動更新を見込む猶予時間(D18 既定 8h)
+// grace は期限切れ後に refreshToken による自動更新を見込む猶予時間(D18)
 func Evaluate(meta TokenMeta, now time.Time, grace time.Duration) Evaluation {
 	if !meta.Exists {
 		return Evaluation{State: StateUnknown}

@@ -31,7 +31,7 @@ func TestRunWithProfileArg(t *testing.T) {
 
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "dev"}, {Name: "prod"}}},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "dev"}, {Name: "prod"}}},
 		Selector: stubSelector{selected: ""},
 		AWS:      aws,
 		Stdout:   stdout,
@@ -64,7 +64,7 @@ func TestRunShellMode(t *testing.T) {
 
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "dev"}}},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "dev"}}},
 		Selector: stubSelector{selected: "dev"},
 		AWS:      aws,
 		Stdout:   stdout,
@@ -92,7 +92,7 @@ func TestRunShellModeFish(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "it's-dev"}}},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "it's-dev"}}},
 		Selector: stubSelector{selected: "it's-dev"},
 		AWS:      &stubAWSClient{identity: awscli.Identity{Account: "1", UserID: "u", ARN: "a"}},
 		Stdout:   stdout,
@@ -124,14 +124,14 @@ func TestRunShellModeFishUnset(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "dev"}}},
-		Selector: stubSelector{selected: unsetSelection},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "dev"}}},
+		Selector: stubSelector{selected: UnsetSelection},
 		AWS:      &stubAWSClient{},
 		Stdout:   stdout,
 		Stderr:   &bytes.Buffer{},
 	})
 
-	if err := runner.Run(context.Background(), unsetSelection, RunOptions{Shell: ShellSyntaxFish}); err != nil {
+	if err := runner.Run(context.Background(), UnsetSelection, RunOptions{Shell: ShellSyntaxFish}); err != nil {
 		t.Fatalf("Run が失敗: %v", err)
 	}
 	if !strings.Contains(stdout.String(), "set -q AWS_PROFILE; and set -e -g AWS_PROFILE;\n") {
@@ -170,7 +170,7 @@ func TestRunLoginRetry(t *testing.T) {
 
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "dev", SSOSession: "corp"}}},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "dev", SSOSession: "corp"}}},
 		Selector: stubSelector{selected: "dev"},
 		AWS:      aws,
 		Login: func(_ context.Context, session awsconfig.SSOSession, profile string) (LoginResult, error) {
@@ -180,7 +180,7 @@ func TestRunLoginRetry(t *testing.T) {
 			return LoginResult{
 				SchemaVersion: 1,
 				Session:       session.CacheKey(),
-				Identity: &Identity{
+				Identity: &awscli.Identity{
 					Profile: profile,
 					Account: "1",
 					UserID:  "u",
@@ -221,7 +221,7 @@ func TestRunCredentialDaemonSkipsSDKAndLogin(t *testing.T) {
 	runner := NewRunner(RunnerOptions{
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Profiles: stubProfileStore{
-			profiles: []Profile{{Name: "dev", SSOSession: "corp"}},
+			profiles: []awsconfig.Profile{{Name: "dev", SSOSession: "corp"}},
 			sessions: []awsconfig.SSOSession{{Name: "corp", Daemon: true}},
 		},
 		Selector: stubSelector{selected: "dev"},
@@ -262,7 +262,7 @@ func TestRunNoLogin(t *testing.T) {
 
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "dev"}}},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "dev"}}},
 		Selector: stubSelector{selected: "dev"},
 		AWS:      aws,
 		Stdout:   stdout,
@@ -287,7 +287,7 @@ func TestRunLoginOnly(t *testing.T) {
 
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "dev"}}},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "dev"}}},
 		Selector: stubSelector{selected: "dev"},
 		AWS:      aws,
 		Stdout:   stdout,
@@ -313,7 +313,7 @@ func TestRunNonAuthErrorDoesNotLogin(t *testing.T) {
 	loginCalled := false
 	runner := NewRunner(RunnerOptions{
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Profiles: stubProfileStore{profiles: []Profile{{Name: "dev"}}},
+		Profiles: stubProfileStore{profiles: []awsconfig.Profile{{Name: "dev"}}},
 		Selector: stubSelector{selected: "dev"},
 		AWS:      aws,
 		Login: func(_ context.Context, _ awsconfig.SSOSession, _ string) (LoginResult, error) {
@@ -343,23 +343,23 @@ func TestRunOptionsValidate(t *testing.T) {
 }
 
 type stubProfileStore struct {
-	profiles []Profile
+	profiles []awsconfig.Profile
 	sessions []awsconfig.SSOSession
 }
 
 func (s stubProfileStore) Load(_ context.Context) (ProfileList, awsconfig.Config, error) {
-	cfg := awsconfig.Config{Sessions: s.sessions}
+	var list ProfileList
 	for _, p := range s.profiles {
-		cfg.Profiles = append(cfg.Profiles, awsconfig.Profile{Name: p.Name, SSOSession: p.SSOSession, SourceProfile: p.SourceProfile})
+		list.Profiles = append(list.Profiles, ProfileInfo{Profile: p})
 	}
-	return ProfileList{Profiles: s.profiles}, cfg, nil
+	return list, awsconfig.Config{Profiles: s.profiles, Sessions: s.sessions}, nil
 }
 
 type stubSelector struct {
 	selected string
 }
 
-func (s stubSelector) Select(_ context.Context, _ []Profile) (string, error) {
+func (s stubSelector) Select(_ context.Context, _ []ProfileInfo) (string, error) {
 	if s.selected == "" {
 		return "dev", nil
 	}
@@ -379,5 +379,7 @@ func (s *stubAWSClient) CallerIdentity(_ context.Context, profile string) (awscl
 		s.callerErrOnce = nil
 		return awscli.Identity{}, err
 	}
-	return s.identity, nil
+	identity := s.identity
+	identity.Profile = profile
+	return identity, nil
 }

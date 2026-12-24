@@ -87,14 +87,14 @@ func (c *Client) ScopedCredentials(ctx context.Context, req ScopedRequest) (Scop
 			return ScopedCredentials{}, errors.New("絞った認証情報の発行に失敗: 応答に認証情報がありません")
 		}
 
-		result.AccessKeyID = awsString(output.Credentials.AccessKeyId)
-		result.SecretAccessKey = awsString(output.Credentials.SecretAccessKey)
-		result.SessionToken = awsString(output.Credentials.SessionToken)
+		result.AccessKeyID = aws.ToString(output.Credentials.AccessKeyId)
+		result.SecretAccessKey = aws.ToString(output.Credentials.SecretAccessKey)
+		result.SessionToken = aws.ToString(output.Credentials.SessionToken)
 		if output.Credentials.Expiration != nil {
 			result.Expiration = *output.Credentials.Expiration
 		}
 		if output.SessionInfo != nil {
-			result.ARN = awsString(output.SessionInfo.Arn)
+			result.ARN = aws.ToString(output.SessionInfo.Arn)
 		}
 		result.PolicyLayers = i + 1
 

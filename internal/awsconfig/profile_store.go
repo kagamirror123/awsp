@@ -3,10 +3,12 @@ package awsconfig
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -67,10 +69,12 @@ type SSOSession struct {
 // CacheKey は ~/.aws/sso/cache のトークンファイル名算出に使うキーを返す
 // sso-session 形式ならセッション名 legacy 形式なら start URL を返す
 func (s SSOSession) CacheKey() string {
-	if s.Name != "" {
-		return s.Name
-	}
-	return s.StartURL
+	return cmp.Or(s.Name, s.StartURL)
+}
+
+// DisplayName は人に見せる名前を返す legacy 形式では start URL を使う
+func (s SSOSession) DisplayName() string {
+	return cmp.Or(s.CacheKey(), "(unnamed)")
 }
 
 // DualStack はアクセスポータルの URL が dual-stack(*.app.aws)かどうかを返す
@@ -136,8 +140,19 @@ func (s *ProfileStore) ConfigPath() string {
 // Config は config を 1 回読んで得た profile と sso-session
 // どちらも名前の昇順に並ぶ
 type Config struct {
+	// Path は読み取り元のファイル
+	Path     string
 	Profiles []Profile
 	Sessions []SSOSession
+}
+
+// Profile は名前で profile を探す
+func (c Config) Profile(name string) (Profile, bool) {
+	i := slices.IndexFunc(c.Profiles, func(p Profile) bool { return p.Name == name })
+	if i < 0 {
+		return Profile{}, false
+	}
+	return c.Profiles[i], true
 }
 
 // Load は config を 1 回だけ読み profile と sso-session をまとめて返す
@@ -230,7 +245,7 @@ func (s *ProfileStore) Load(ctx context.Context) (Config, error) {
 		return sessions[i].Name < sessions[j].Name
 	})
 
-	return Config{Profiles: profiles, Sessions: sessions}, nil
+	return Config{Path: s.configPath, Profiles: profiles, Sessions: sessions}, nil
 }
 
 // ここから下の行の読み方は AWS SDK for Go(config/internal/ini)に合わせる

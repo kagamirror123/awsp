@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,7 +48,7 @@ func newListCmd() *cobra.Command {
 // renderProfileList は `awsp list` の人間向け表を描画する
 // D9 で足した State / Fetched も列に含める 残り時間の列は置かない(D34)
 // Current / # / Auth の列は廃止し(D22) 現在の profile は名前の前に "▶ " を付けて強調する
-func renderProfileList(profiles []awsp.Profile, stdout io.Writer) string {
+func renderProfileList(profiles []awsp.ProfileInfo, stdout io.Writer) string {
 	if len(profiles) == 0 {
 		return ui.WarnLine("🫥 profile が見つかりません")
 	}
@@ -101,29 +102,19 @@ func renderProfileList(profiles []awsp.Profile, stdout io.Writer) string {
 
 // profileStateBadge は profile の sso-session 状態を色付きで返す
 // SSO を使わない(static な)profile は Auth 列の廃止に伴い 🪪 を返す(D22)
-func profileStateBadge(profile awsp.Profile) string {
+func profileStateBadge(profile awsp.ProfileInfo) string {
 	if !profile.IsSSO() {
 		return "🪪"
 	}
 	// AWS Credential Daemon が持つセッションは awsp が判定しない(D42)
-	if profile.CredentialDaemon {
+	if profile.InDaemon {
 		return ui.Badge(ui.BadgeUnknown, "daemon")
 	}
-
-	switch profile.SessionState {
-	case ssocache.StateOK:
-		return ui.Badge(ui.BadgeOK, string(profile.SessionState))
-	case ssocache.StateWarning:
-		return ui.Badge(ui.BadgeWarning, string(profile.SessionState))
-	case ssocache.StateError:
-		return ui.Badge(ui.BadgeError, string(profile.SessionState))
-	default:
-		return ui.Badge(ui.BadgeUnknown, string(ssocache.StateUnknown))
-	}
+	return stateBadge(cmp.Or(profile.SessionState, ssocache.StateUnknown))
 }
 
 // profileLastUsedLabel は ~/.aws/cli/cache の認証情報キャッシュの取得・更新時刻を返す
-func profileLastUsedLabel(profile awsp.Profile) string {
+func profileLastUsedLabel(profile awsp.ProfileInfo) string {
 	if profile.LastUsedAt == nil {
 		return ui.Muted("-")
 	}

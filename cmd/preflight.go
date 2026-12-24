@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/kagamirror123/awsp/internal/awsp"
+	"github.com/kagamirror123/awsp/internal/ssocache"
 	"github.com/spf13/cobra"
 )
 
@@ -33,6 +34,6 @@ func newPreflightCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().DurationVar(&grace, "grace", defaultGrace, "失効後に自動更新を見込む猶予時間")
+	cmd.Flags().DurationVar(&grace, "grace", ssocache.DefaultGrace, "失効後に自動更新を見込む猶予時間")
 	return cmd
 }

@@ -13,12 +13,8 @@ import (
 	"github.com/kagamirror123/awsp/internal/ssologin"
 )
 
-const (
-	// defaultLoginTimeout は login ツールの承認待ち上限の既定値(D13)
-	defaultLoginTimeout = 5 * time.Minute
-	// maxLoginTimeout は login ツールの承認待ち上限の上限値(D13)
-	maxLoginTimeout = 15 * time.Minute
-)
+// maxLoginTimeout は login ツールの承認待ち上限の上限値(D13)
+const maxLoginTimeout = 15 * time.Minute
 
 // LoginInput は login ツールの入力
 // Profile と SSOSession は同時に指定しない(両方空なら config の sso-session が 1 つの場合だけ自動解決する)
@@ -48,7 +44,7 @@ func (h *handlers) login(ctx context.Context, req *sdkmcp.CallToolRequest, in Lo
 	session, profile, err := awsp.ResolveLoginSession(awsp.LoginTarget{
 		Profile:        in.Profile,
 		SSOSessionName: in.SSOSession,
-	}, cfg.Profiles, cfg.Sessions)
+	}, cfg)
 	if err != nil {
 		return nil, LoginOutput{}, err
 	}
@@ -102,7 +98,6 @@ func (h *handlers) startFlow(session awsconfig.SSOSession, profile, key string, 
 		started := false
 		entry.result, entry.err = awsp.Login(h.rootCtx, session, profile, awsp.LoginDeps{AWS: h.deps.AWS}, awsp.LoginOptions{
 			CacheDir:      h.deps.SSOCacheDir,
-			Grace:         defaultGrace,
 			Now:           h.deps.now,
 			Timeout:       maxLoginTimeout,
 			NewOIDCClient: h.deps.NewOIDCClient,
@@ -128,7 +123,7 @@ func pendingOutput(session awsconfig.SSOSession, flow *ssologin.Flow, state ssoc
 		SchemaVersion: 1,
 		Status:        "pending",
 		Phase:         "starting",
-		Session:       displayName(session),
+		Session:       session.DisplayName(),
 		State:         state,
 		Message:       message,
 	}
@@ -166,21 +161,10 @@ func notifyProgress(ctx context.Context, req *sdkmcp.CallToolRequest, flow *ssol
 // clampLoginTimeout は timeout_seconds を既定値/上限値に丸める(D13)
 func clampLoginTimeout(seconds int) time.Duration {
 	if seconds <= 0 {
-		return defaultLoginTimeout
+		return awsp.DefaultLoginTimeout
 	}
 	if seconds > int(maxLoginTimeout/time.Second) {
 		return maxLoginTimeout
 	}
 	return time.Duration(seconds) * time.Second
-}
-
-// displayName は sso-session の表示名を返す legacy 形式では start URL を使う
-func displayName(session awsconfig.SSOSession) string {
-	if session.Name != "" {
-		return session.Name
-	}
-	if session.StartURL != "" {
-		return session.StartURL
-	}
-	return "(unnamed)"
 }

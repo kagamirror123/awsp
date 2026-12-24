@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 	"github.com/kagamirror123/awsp/internal/ssocache"
 )
@@ -25,35 +26,31 @@ const (
 	goldenHeight = 30
 )
 
-func goldenProfiles() []awsp.Profile {
+func goldenProfiles() []awsp.ProfileInfo {
 	okExpires := goldenNow.Add(52 * time.Minute)
 	errExpires := goldenNow.Add(-11 * time.Hour)
 
-	return []awsp.Profile{
+	return []awsp.ProfileInfo{
 		{
-			Name:             "dev",
-			Region:           "us-west-2",
-			SSOSession:       "corp",
-			SSOAccountID:     "111122223333",
-			SSORoleName:      "AdministratorAccess",
+			Profile: awsconfig.Profile{
+				Name: "dev", Region: "us-west-2",
+				SSOSession: "corp", SSOAccountID: "111122223333", SSORoleName: "AdministratorAccess",
+			},
 			SessionState:     ssocache.StateOK,
 			SessionExpiresAt: &okExpires,
 		},
 		{
-			Name:             "prod",
-			Region:           "ap-northeast-1",
-			SSOSession:       "corp",
-			SSOAccountID:     "444455556666",
-			SSORoleName:      "ReadOnlyAccess",
+			Profile: awsconfig.Profile{
+				Name: "prod", Region: "ap-northeast-1",
+				SSOSession: "corp", SSOAccountID: "444455556666", SSORoleName: "ReadOnlyAccess",
+			},
 			SessionState:     ssocache.StateError,
 			SessionExpiresAt: &errExpires,
 		},
-		{
-			Name:          "legacy",
-			Region:        "ap-northeast-1",
-			RoleARN:       "arn:aws:iam::999999999999:role/ReadOnly",
-			SourceProfile: "base",
-		},
+		{Profile: awsconfig.Profile{
+			Name: "legacy", Region: "ap-northeast-1",
+			RoleARN: "arn:aws:iam::999999999999:role/ReadOnly", SourceProfile: "base",
+		}},
 	}
 }
 

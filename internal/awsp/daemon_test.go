@@ -78,7 +78,7 @@ func TestBuildProfileList_CredentialDaemonIgnoresStaleCache(t *testing.T) {
 	}
 	sessions := []awsconfig.SSOSession{{Name: "corp", Daemon: true}}
 
-	list, err := BuildProfileList(profiles, sessions, ProfileListOptions{
+	list, err := BuildProfileList(awsconfig.Config{Profiles: profiles, Sessions: sessions}, ProfileListOptions{
 		SSOCacheDir: cacheDir,
 		CLICacheDir: t.TempDir(),
 		Now:         daemonNow,
@@ -87,7 +87,7 @@ func TestBuildProfileList_CredentialDaemonIgnoresStaleCache(t *testing.T) {
 		t.Fatalf("BuildProfileList が失敗: %v", err)
 	}
 	got := list.Profiles[0]
-	if got.SessionState != "" || got.SessionExpiresAt != nil || !got.CredentialDaemon {
+	if got.SessionState != "" || got.SessionExpiresAt != nil || !got.InDaemon {
 		t.Fatalf("daemon の profile に古いキャッシュの状態が載った: %+v", got)
 	}
 }
@@ -108,7 +108,7 @@ func TestBuildStatusReport_CredentialDaemonExcluded(t *testing.T) {
 		{Name: "file-sso"},
 	}
 
-	report, err := BuildStatusReport(profiles, sessions, StatusOptions{CacheDir: cacheDir, Now: daemonNow})
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles, Sessions: sessions}, StatusOptions{CacheDir: cacheDir, Now: daemonNow})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)
 	}

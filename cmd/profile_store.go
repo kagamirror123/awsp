@@ -26,17 +26,16 @@ func (a profileStoreAdapter) Load(ctx context.Context) (awsp.ProfileList, awscon
 	if err != nil {
 		return awsp.ProfileList{}, awsconfig.Config{}, err
 	}
-	cliCacheDir, err := cliCacheDirOrEmpty()
+	cliCacheDir, err := ssocache.DefaultCLICacheDir()
 	if err != nil {
 		return awsp.ProfileList{}, awsconfig.Config{}, err
 	}
 
-	list, err := awsp.BuildProfileList(cfg.Profiles, cfg.Sessions, awsp.ProfileListOptions{
-		ConfigFile:     a.store.ConfigPath(),
+	list, err := awsp.BuildProfileList(cfg, awsp.ProfileListOptions{
 		CurrentProfile: os.Getenv("AWS_PROFILE"),
 		SSOCacheDir:    ssoCacheDir,
 		CLICacheDir:    cliCacheDir,
-		Grace:          defaultGrace,
+		Grace:          ssocache.DefaultGrace,
 	})
 	if err != nil {
 		return awsp.ProfileList{}, awsconfig.Config{}, err

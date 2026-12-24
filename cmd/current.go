@@ -56,21 +56,16 @@ func newCurrentCmd() *cobra.Command {
 				report := awsp.CurrentReport{
 					SchemaVersion: 1,
 					GeneratedAt:   time.Now(),
-					ConfigFile:    newProfileStore().ConfigPath(),
+					ConfigFile:    cfg.Path,
 					Source:        source,
-					Identity: awsp.Identity{
-						Profile: profile,
-						Account: identity.Account,
-						UserID:  identity.UserID,
-						ARN:     identity.ARN,
-					},
+					Identity:      identity,
 				}
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(report)
 			}
 
 			out := ui.NewWriter(cmd.OutOrStdout())
 			_, _ = fmt.Fprintln(out)
-			_, _ = fmt.Fprintln(out, renderCurrentCard(profile, source, identity, ui.TerminalWidth(out)))
+			_, _ = fmt.Fprintln(out, renderCurrentCard(identity, source, ui.TerminalWidth(out)))
 			return nil
 		},
 	}
@@ -110,7 +105,7 @@ func fetchCurrentIdentity(
 
 // loginForProfile は profile の属する sso-session を config から解決して awsp.Login を実行する
 func loginForProfile(ctx context.Context, cfg awsconfig.Config, profile string, client awsp.AWSIdentityClient, output io.Writer) (awscli.Identity, error) {
-	session, _, err := awsp.ResolveLoginSession(awsp.LoginTarget{Profile: profile}, cfg.Profiles, cfg.Sessions)
+	session, _, err := awsp.ResolveLoginSession(awsp.LoginTarget{Profile: profile}, cfg)
 	if err != nil {
 		return awscli.Identity{}, err
 	}
@@ -125,17 +120,13 @@ func loginForProfile(ctx context.Context, cfg awsconfig.Config, profile string, 
 		return awscli.Identity{}, errors.New("ログイン後も identity を取得できません")
 	}
 
-	return awscli.Identity{
-		Account: result.Identity.Account,
-		UserID:  result.Identity.UserID,
-		ARN:     result.Identity.ARN,
-	}, nil
+	return *result.Identity, nil
 }
 
 // renderCurrentCard は current / whoami のカードを描画する ARN も載せ 収まらない端末では枠を外す(D33)
-func renderCurrentCard(profile string, source string, identity awscli.Identity, maxWidth int) string {
+func renderCurrentCard(identity awscli.Identity, source string, maxWidth int) string {
 	return ui.RenderCard("🪪 Current AWS Identity", []string{
-		fmt.Sprintf("🔐 Profile : %s", profile),
+		fmt.Sprintf("🔐 Profile : %s", identity.Profile),
 		fmt.Sprintf("📍 Source  : %s", source),
 		fmt.Sprintf("🧾 Account : %s", identity.Account),
 		fmt.Sprintf("👤 UserId  : %s", identity.UserID),

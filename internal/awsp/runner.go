@@ -15,16 +15,8 @@ import (
 	"github.com/kagamirror123/awsp/internal/ui"
 )
 
-const unsetSelection = "(unset)"
-
-// Profile は選択対象の AWS プロファイル情報
-// インタラクティブ表示と検証で利用する
-type Profile = ProfileInfo
-
-// IsSSO は SSO 関連設定があるかを返す(TUI の状態マーク切り分けに使う D9)
-func (p ProfileInfo) IsSSO() bool {
-	return p.SSOSession != "" || p.SSOStartURL != "" || p.SSOAccountID != "" || p.SSORoleName != ""
-}
+// UnsetSelection は profile の代わりに選ぶと AWS_PROFILE と静的認証情報を解除する項目の名前
+const UnsetSelection = "(unset)"
 
 // ProfileStore は AWS config を 1 回読み 利用可能な AWS プロファイルと sso-session 一覧を返す
 type ProfileStore interface {
@@ -33,7 +25,7 @@ type ProfileStore interface {
 
 // Selector は対話的にプロファイルを選ぶ
 type Selector interface {
-	Select(ctx context.Context, profiles []Profile) (string, error)
+	Select(ctx context.Context, profiles []ProfileInfo) (string, error)
 }
 
 // LoginFunc は認証エラー時に SSO ログインを実行する関数
@@ -126,12 +118,12 @@ func (r *Runner) Run(ctx context.Context, profileArg string, options RunOptions)
 		return err
 	}
 
-	selected, err := r.resolveSelection(ctx, profileArg, list.Profiles)
+	selected, err := r.resolveSelection(ctx, profileArg, list)
 	if err != nil {
 		return err
 	}
 
-	if selected == unsetSelection {
+	if selected == UnsetSelection {
 		if options.LoginOnly {
 			return errors.New("login-only では (unset) を選択できません")
 		}
@@ -157,22 +149,20 @@ func (r *Runner) Run(ctx context.Context, profileArg string, options RunOptions)
 	return nil
 }
 
-func (r *Runner) resolveSelection(ctx context.Context, profileArg string, profiles []Profile) (string, error) {
+func (r *Runner) resolveSelection(ctx context.Context, profileArg string, list ProfileList) (string, error) {
 	if profileArg != "" {
-		if profileArg == unsetSelection {
-			return unsetSelection, nil
-		}
-		if !containsProfileName(profiles, profileArg) {
-			return "", fmt.Errorf("指定プロファイルが見つかりません: %s", profileArg)
+		known := slices.ContainsFunc(list.Profiles, func(p ProfileInfo) bool { return p.Name == profileArg })
+		if profileArg != UnsetSelection && !known {
+			return "", ProfileNotFoundError(profileArg)
 		}
 		return profileArg, nil
 	}
 
-	if len(profiles) == 0 {
-		return "", errors.New("利用可能なプロファイルがありません: ~/.aws/config を確認してください")
+	if len(list.Profiles) == 0 {
+		return "", fmt.Errorf("利用可能なプロファイルがありません: %s を確認してください", list.ConfigFile)
 	}
 
-	selected, err := r.selector.Select(ctx, profiles)
+	selected, err := r.selector.Select(ctx, list.Profiles)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return "", errors.New("キャンセルしました")
@@ -219,7 +209,7 @@ func (r *Runner) ensureLoggedIn(
 			return fmt.Errorf("caller identity の取得に失敗: %w", err)
 		}
 
-		session, _, sessionErr := ResolveLoginSession(LoginTarget{Profile: profile}, cfg.Profiles, cfg.Sessions)
+		session, _, sessionErr := ResolveLoginSession(LoginTarget{Profile: profile}, cfg)
 		if sessionErr != nil {
 			return fmt.Errorf("%w: 認証情報を見直してください", sessionErr)
 		}
@@ -240,14 +230,10 @@ func (r *Runner) ensureLoggedIn(
 			return errors.New("ログイン後も identity を取得できません")
 		}
 
-		identity = awscli.Identity{
-			Account: result.Identity.Account,
-			UserID:  result.Identity.UserID,
-			ARN:     result.Identity.ARN,
-		}
+		identity = *result.Identity
 	}
 
-	_, _ = fmt.Fprintln(writer, renderIdentityCard(profile, identity, ui.TerminalWidth(writer)))
+	_, _ = fmt.Fprintln(writer, renderIdentityCard(identity, ui.TerminalWidth(writer)))
 	return nil
 }
 
@@ -304,19 +290,11 @@ func (o RunOptions) validate() error {
 	return nil
 }
 
-func containsProfileName(profiles []Profile, profile string) bool {
-	names := make([]string, 0, len(profiles))
-	for _, item := range profiles {
-		names = append(names, item.Name)
-	}
-	return slices.Contains(names, profile)
-}
-
 // renderIdentityCard は切り替え後に出す caller identity のカードを描画する
 // ARN は載せず ロール名だけを取り出して 狭い端末でも枠に収まる幅にする ARN は current / whoami / --json で見る(D33)
-func renderIdentityCard(profile string, identity awscli.Identity, maxWidth int) string {
+func renderIdentityCard(identity awscli.Identity, maxWidth int) string {
 	lines := []string{
-		fmt.Sprintf("🔐 Profile : %s", profile),
+		fmt.Sprintf("🔐 Profile : %s", identity.Profile),
 		fmt.Sprintf("🧾 Account : %s", identity.Account),
 	}
 	if role := awscli.RoleName(identity.ARN); role != "" {

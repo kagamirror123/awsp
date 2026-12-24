@@ -5,17 +5,22 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	stssdk "github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
-// Identity は sts get-caller-identity の結果
-// json タグは CLI 出力に合わせる
-// AWS のキー名に合わせて大文字を維持
+// Identity は STS の呼び出し主体情報 CLI の --json と MCP の出力にもこの形で載せる
+// トークン値やクレデンシャル本体は含まない
 type Identity struct {
-	Account string `json:"Account"`
-	UserID  string `json:"UserId"`
-	ARN     string `json:"Arn"`
+	// Profile は問い合わせに使った profile 名
+	Profile string `json:"profile"`
+	// Account は AWS アカウント ID
+	Account string `json:"account"`
+	// UserID は sts:GetCallerIdentity の UserId
+	UserID string `json:"userId"`
+	// ARN は呼び出し主体の ARN
+	ARN string `json:"arn"`
 }
 
 // Client は AWS SDK を使った caller identity 確認を提供する
@@ -43,15 +48,9 @@ func (c *Client) CallerIdentity(ctx context.Context, profile string) (Identity, 
 		return Identity{}, fmt.Errorf("caller identity の取得に失敗: %w", err)
 	}
 	return Identity{
-		Account: awsString(output.Account),
-		UserID:  awsString(output.UserId),
-		ARN:     awsString(output.Arn),
+		Profile: profile,
+		Account: aws.ToString(output.Account),
+		UserID:  aws.ToString(output.UserId),
+		ARN:     aws.ToString(output.Arn),
 	}, nil
-}
-
-func awsString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }

@@ -39,7 +39,7 @@ func TestBuildStatusReport_OKWithRefreshTokenHidesRemaining(t *testing.T) {
 		{Name: "corp-sso", StartURL: "https://example.awsapps.com/start", Region: "us-west-2"},
 	}
 
-	report, err := BuildStatusReport(profiles, sessions, StatusOptions{CacheDir: cacheDir, Grace: 8 * time.Hour, Now: now})
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles, Sessions: sessions}, StatusOptions{CacheDir: cacheDir, Grace: 8 * time.Hour, Now: now})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)
 	}
@@ -89,11 +89,10 @@ func TestBuildStatusReport_SingleSessionOK(t *testing.T) {
 		{Name: "corp-sso", StartURL: "https://example.awsapps.com/start", Region: "us-west-2"},
 	}
 
-	report, err := BuildStatusReport(profiles, sessions, StatusOptions{
-		ConfigFile: "/tmp/config",
-		CacheDir:   cacheDir,
-		Grace:      8 * time.Hour,
-		Now:        now,
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles, Sessions: sessions}, StatusOptions{
+		CacheDir: cacheDir,
+		Grace:    8 * time.Hour,
+		Now:      now,
 	})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)
@@ -146,7 +145,7 @@ func TestBuildStatusReport_ErrorState(t *testing.T) {
 		{Name: "corp-sso", StartURL: "https://example.awsapps.com/start", Region: "us-west-2"},
 	}
 
-	report, err := BuildStatusReport(profiles, sessions, StatusOptions{
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles, Sessions: sessions}, StatusOptions{
 		CacheDir: cacheDir,
 		Grace:    8 * time.Hour,
 		Now:      now,
@@ -180,7 +179,7 @@ func TestBuildStatusReport_UnknownState(t *testing.T) {
 		{Name: "corp-sso", StartURL: "https://example.awsapps.com/start", Region: "us-west-2"},
 	}
 
-	report, err := BuildStatusReport(profiles, sessions, StatusOptions{
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles, Sessions: sessions}, StatusOptions{
 		CacheDir: cacheDir,
 		Grace:    8 * time.Hour,
 		Now:      time.Now(),
@@ -210,7 +209,7 @@ func TestBuildStatusReport_NoSessionsIsOK(t *testing.T) {
 		{Name: "static", RoleARN: "arn:aws:iam::123456789012:role/x", SourceProfile: "base"},
 	}
 
-	report, err := BuildStatusReport(profiles, nil, StatusOptions{CacheDir: cacheDir, Now: time.Now()})
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles}, StatusOptions{CacheDir: cacheDir, Now: time.Now()})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)
 	}
@@ -255,7 +254,7 @@ func TestBuildStatusReport_WorstStateWins(t *testing.T) {
 		{Name: "session-error", StartURL: "https://error.awsapps.com/start"},
 	}
 
-	report, err := BuildStatusReport(nil, sessions, StatusOptions{CacheDir: cacheDir, Grace: 8 * time.Hour, Now: now})
+	report, err := BuildStatusReport(awsconfig.Config{Sessions: sessions}, StatusOptions{CacheDir: cacheDir, Grace: 8 * time.Hour, Now: now})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)
 	}
@@ -284,7 +283,7 @@ func TestBuildStatusReport_LegacySession(t *testing.T) {
 		{Name: "legacy-dev", SSOStartURL: "https://legacy.awsapps.com/start", SSORegion: "ap-northeast-1"},
 	}
 
-	report, err := BuildStatusReport(profiles, nil, StatusOptions{CacheDir: cacheDir, Now: now})
+	report, err := BuildStatusReport(awsconfig.Config{Profiles: profiles}, StatusOptions{CacheDir: cacheDir, Now: now})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)
 	}
@@ -327,7 +326,7 @@ func TestGroupSessions_UnreferencedNamedSessionIncluded(t *testing.T) {
 		{Name: "unused", StartURL: "https://unused.awsapps.com/start"},
 	}
 
-	groups := groupSessions(nil, sessions)
+	groups := groupSessions(awsconfig.Config{Sessions: sessions})
 	if len(groups) != 1 {
 		t.Fatalf("groups 件数が想定外: %d", len(groups))
 	}
@@ -340,10 +339,9 @@ func TestConfigFileFieldIsPassedThrough(t *testing.T) {
 	t.Parallel()
 
 	cacheDir := t.TempDir()
-	report, err := BuildStatusReport(nil, nil, StatusOptions{
-		ConfigFile: filepath.Join("testdata", "config"),
-		CacheDir:   cacheDir,
-		Now:        time.Now(),
+	report, err := BuildStatusReport(awsconfig.Config{Path: filepath.Join("testdata", "config")}, StatusOptions{
+		CacheDir: cacheDir,
+		Now:      time.Now(),
 	})
 	if err != nil {
 		t.Fatalf("BuildStatusReport が失敗: %v", err)

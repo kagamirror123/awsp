@@ -16,7 +16,8 @@ type fakeIdentityClient struct {
 	err      error
 }
 
-func (f fakeIdentityClient) CallerIdentity(_ context.Context, _ string) (awscli.Identity, error) {
+func (f fakeIdentityClient) CallerIdentity(_ context.Context, profile string) (awscli.Identity, error) {
+	f.identity.Profile = profile
 	return f.identity, f.err
 }
 

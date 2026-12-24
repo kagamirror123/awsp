@@ -45,7 +45,7 @@ func newConsoleCmd() *cobra.Command {
 				return err
 			}
 
-			profile, session, err := findSSOProfile(profileName, cfg.Profiles, cfg.Sessions)
+			profile, session, err := findSSOProfile(profileName, cfg)
 			if err != nil {
 				return err
 			}
@@ -88,22 +88,18 @@ func resolveConsoleProfile(args []string) (string, string, error) {
 
 // findSSOProfile は名前で profile を探し その sso-session と共に返す
 // 見つからない・SSO を使っていない場合は次の行動を含むエラーを返す
-func findSSOProfile(name string, profiles []awsconfig.Profile, sessions []awsconfig.SSOSession) (awsconfig.Profile, awsconfig.SSOSession, error) {
-	for _, profile := range profiles {
-		if profile.Name != name {
-			continue
-		}
-		session, ok := awsconfig.ResolveSession(profile, sessions)
-		if !ok {
-			return awsconfig.Profile{}, awsconfig.SSOSession{}, fmt.Errorf(
-				"profile %q は SSO を使っていません: コンソールの deep link は SSO の profile だけ組めます(`awsp list` で確認してください)", name,
-			)
-		}
-		return profile, session, nil
+func findSSOProfile(name string, cfg awsconfig.Config) (awsconfig.Profile, awsconfig.SSOSession, error) {
+	profile, ok := cfg.Profile(name)
+	if !ok {
+		return awsconfig.Profile{}, awsconfig.SSOSession{}, awsp.ProfileNotFoundError(name)
 	}
-	return awsconfig.Profile{}, awsconfig.SSOSession{}, fmt.Errorf(
-		"指定プロファイルが見つかりません: %s: `awsp list` で確認してください", name,
-	)
+	session, ok := awsconfig.ResolveSession(profile, cfg.Sessions)
+	if !ok {
+		return awsconfig.Profile{}, awsconfig.SSOSession{}, fmt.Errorf(
+			"profile %q は SSO を使っていません: コンソールの deep link は SSO の profile だけ組めます(`awsp list` で確認してください)", name,
+		)
+	}
+	return profile, session, nil
 }
 
 // renderConsoleCard は console のカードを描画する URL が長いので 収まらない端末では枠を外す(D33)

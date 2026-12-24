@@ -47,11 +47,7 @@ func newWhoamiCmd() *cobra.Command {
 
 			out := ui.NewWriter(cmd.OutOrStdout())
 			_, _ = fmt.Fprintln(out)
-			_, _ = fmt.Fprintln(out, renderCurrentCard(profile, source, awscli.Identity{
-				Account: identity.Account,
-				UserID:  identity.UserID,
-				ARN:     identity.ARN,
-			}, ui.TerminalWidth(out)))
+			_, _ = fmt.Fprintln(out, renderCurrentCard(identity, source, ui.TerminalWidth(out)))
 			return nil
 		},
 	}

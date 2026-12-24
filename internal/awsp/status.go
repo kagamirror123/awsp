@@ -53,20 +53,23 @@ type SessionStatus struct {
 	Profiles []string `json:"profiles"`
 }
 
+// DisplayName は人に見せる名前を返す
+func (s SessionStatus) DisplayName() string {
+	return awsconfig.SSOSession{Name: s.Name, StartURL: s.StartURL}.DisplayName()
+}
+
 // StatusOptions は BuildStatusReport の入力
 type StatusOptions struct {
-	// ConfigFile は出力にそのまま載せる AWS config のパス
-	ConfigFile string
 	// CacheDir は sso/cache のディレクトリ 未指定時は ssocache.DefaultCacheDir()
 	CacheDir string
-	// Grace は失効後に自動更新を見込む猶予時間(D18 既定 8h)
+	// Grace は失効後に自動更新を見込む猶予時間 0 は猶予なし
 	Grace time.Duration
 	// Now は判定時刻 未指定時は time.Now()
 	Now time.Time
 }
 
 // BuildStatusReport は AWS config と sso/cache から現在の認証状態を判定する
-func BuildStatusReport(profiles []awsconfig.Profile, sessions []awsconfig.SSOSession, opts StatusOptions) (StatusReport, error) {
+func BuildStatusReport(cfg awsconfig.Config, opts StatusOptions) (StatusReport, error) {
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -81,7 +84,7 @@ func BuildStatusReport(profiles []awsconfig.Profile, sessions []awsconfig.SSOSes
 		cacheDir = dir
 	}
 
-	groups := groupSessions(profiles, sessions)
+	groups := groupSessions(cfg)
 
 	statuses := make([]SessionStatus, 0, len(groups))
 	for _, group := range groups {
@@ -100,7 +103,7 @@ func BuildStatusReport(profiles []awsconfig.Profile, sessions []awsconfig.SSOSes
 	return StatusReport{
 		SchemaVersion: 1,
 		GeneratedAt:   now,
-		ConfigFile:    opts.ConfigFile,
+		ConfigFile:    cfg.Path,
 		Overall:       overall,
 		Sessions:      statuses,
 	}, nil
@@ -120,7 +123,11 @@ func PreflightLine(report StatusReport) (string, int) {
 
 	group := sessionsWithState(report.Sessions, report.Overall)
 	names := joinSessionNames(group)
-	hint := loginHint(group)
+	// 対象が 1 つに決まるときだけ sso-session 名まで案内する
+	hint := loginHint("")
+	if len(group) == 1 {
+		hint = loginHint(group[0].Name)
+	}
 
 	switch report.Overall {
 	case ssocache.StateOK:
@@ -167,15 +174,15 @@ type sessionGroup struct {
 
 // groupSessions は profile と sso-session 定義から sso-session 単位のグループを作る
 // 名前付き sso-session は profile が無くても対象にする(config に定義があれば判定材料にする)
-func groupSessions(profiles []awsconfig.Profile, sessions []awsconfig.SSOSession) []sessionGroup {
+func groupSessions(cfg awsconfig.Config) []sessionGroup {
 	acc := make(map[string]*sessionGroup)
 
-	for _, session := range sessions {
+	for _, session := range cfg.Sessions {
 		acc[session.CacheKey()] = &sessionGroup{session: session}
 	}
 
-	for _, profile := range profiles {
-		session, ok := awsconfig.ResolveSession(profile, sessions)
+	for _, profile := range cfg.Profiles {
+		session, ok := awsconfig.ResolveSession(profile, cfg.Sessions)
 		if !ok {
 			continue
 		}
@@ -197,16 +204,6 @@ func groupSessions(profiles []awsconfig.Profile, sessions []awsconfig.SSOSession
 		return result[i].session.CacheKey() < result[j].session.CacheKey()
 	})
 
-	return result
-}
-
-// distinctSessions は config から一意な sso-session 一覧を返す(login の対象解決用)
-func distinctSessions(profiles []awsconfig.Profile, sessions []awsconfig.SSOSession) []awsconfig.SSOSession {
-	groups := groupSessions(profiles, sessions)
-	result := make([]awsconfig.SSOSession, 0, len(groups))
-	for _, g := range groups {
-		result = append(result, g.session)
-	}
 	return result
 }
 
@@ -232,7 +229,7 @@ func buildSessionStatus(cacheDir string, group sessionGroup, now time.Time, grac
 	if err != nil {
 		status.State = ssocache.StateError
 		status.Diagnostic = err.Error()
-		status.Summary = fmt.Sprintf("キャッシュを読めません。'%s' で再ログインしてください", loginHintForSession(group.session))
+		status.Summary = fmt.Sprintf("キャッシュを読めません。'%s' で再ログインしてください", loginHint(group.session.Name))
 	} else if eval.State != ssocache.StateUnknown {
 		expiresAt := eval.ExpiresAt
 		status.ExpiresAt = &expiresAt
@@ -245,7 +242,7 @@ func buildSessionStatus(cacheDir string, group sessionGroup, now time.Time, grac
 }
 
 func summarizeSession(session awsconfig.SSOSession, eval ssocache.Evaluation) string {
-	hint := loginHintForSession(session)
+	hint := loginHint(session.Name)
 
 	switch eval.State {
 	case ssocache.StateOK:
@@ -311,43 +308,17 @@ func withoutAutoRefresh(sessions []SessionStatus) []SessionStatus {
 func joinSessionNames(sessions []SessionStatus) string {
 	names := make([]string, 0, len(sessions))
 	for _, s := range sessions {
-		names = append(names, displayNameForStatus(s))
+		names = append(names, s.DisplayName())
 	}
 	return strings.Join(names, "、")
 }
 
-func loginHint(sessions []SessionStatus) string {
-	if len(sessions) == 1 && sessions[0].Name != "" {
-		return "awsp login --sso-session " + sessions[0].Name
+// loginHint は sso-session へログインするコマンドを返す 名前の無い legacy 形式では対象を付けない
+func loginHint(sessionName string) string {
+	if sessionName == "" {
+		return "awsp login"
 	}
-	return "awsp login"
-}
-
-func loginHintForSession(session awsconfig.SSOSession) string {
-	if session.Name != "" {
-		return "awsp login --sso-session " + session.Name
-	}
-	return "awsp login"
-}
-
-func displayNameForStatus(s SessionStatus) string {
-	if s.Name != "" {
-		return s.Name
-	}
-	if s.StartURL != "" {
-		return s.StartURL
-	}
-	return "(unnamed)"
-}
-
-func displayNameForSession(session awsconfig.SSOSession) string {
-	if session.Name != "" {
-		return session.Name
-	}
-	if session.StartURL != "" {
-		return session.StartURL
-	}
-	return "(unnamed)"
+	return "awsp login --sso-session " + sessionName
 }
 
 func safeDuration(seconds *int64) time.Duration {

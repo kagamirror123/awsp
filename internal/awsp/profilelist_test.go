@@ -56,8 +56,7 @@ func TestBuildProfileList_SessionStateAndCredential(t *testing.T) {
 		{Name: "corp", StartURL: "https://example.awsapps.com/start", Region: "us-west-2"},
 	}
 
-	list, err := BuildProfileList(profiles, sessions, ProfileListOptions{
-		ConfigFile:  "/tmp/config",
+	list, err := BuildProfileList(awsconfig.Config{Profiles: profiles, Sessions: sessions}, ProfileListOptions{
 		SSOCacheDir: ssoCacheDir,
 		CLICacheDir: cliCacheDir,
 		Grace:       8 * time.Hour,
@@ -93,7 +92,7 @@ func TestBuildProfileList_NonSSOProfile(t *testing.T) {
 		{Name: "static", RoleARN: "arn:aws:iam::123456789012:role/x", SourceProfile: "base"},
 	}
 
-	list, err := BuildProfileList(profiles, nil, ProfileListOptions{SSOCacheDir: t.TempDir(), Now: time.Now()})
+	list, err := BuildProfileList(awsconfig.Config{Profiles: profiles}, ProfileListOptions{SSOCacheDir: t.TempDir(), Now: time.Now()})
 	if err != nil {
 		t.Fatalf("BuildProfileList が失敗: %v", err)
 	}

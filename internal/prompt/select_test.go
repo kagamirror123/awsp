@@ -5,6 +5,7 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"github.com/kagamirror123/awsp/internal/awsconfig"
 	"github.com/kagamirror123/awsp/internal/awsp"
 )
 
@@ -124,8 +125,8 @@ func TestUpdateArrowKeyExitsFilteringAndMovesCursor(t *testing.T) {
 	t.Parallel()
 
 	model := newSelectModel([]list.Item{
-		profileItem{profile: awsp.Profile{Name: "dev", Region: "us-west-2"}},
-		profileItem{profile: awsp.Profile{Name: "prod", Region: "us-west-2"}},
+		profileItem{profile: awsp.ProfileInfo{Profile: awsconfig.Profile{Name: "dev", Region: "us-west-2"}}},
+		profileItem{profile: awsp.ProfileInfo{Profile: awsconfig.Profile{Name: "prod", Region: "us-west-2"}}},
 	})
 
 	updated, cmd := model.Update(tea.KeyPressMsg{Text: "a", Code: 'a'})

@@ -14,12 +14,13 @@ func TestRenderIdentityCard_ShowsRoleInsteadOfARN(t *testing.T) {
 	t.Parallel()
 
 	identity := awscli.Identity{
+		Profile: "dev",
 		Account: "123456789012",
 		UserID:  "AROAEXAMPLEEXAMPLE123:you@example.com",
 		ARN:     "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_AdministratorAccess_1dba405ab2e3f20c/you@example.com",
 	}
 
-	got := ansi.Strip(renderIdentityCard("dev", identity, 80))
+	got := ansi.Strip(renderIdentityCard(identity, 80))
 	for _, want := range []string{"🔐 Profile : dev", "🧾 Account : 123456789012", "🎭 Role    : AdministratorAccess", "👤 UserId  : AROAEXAMPLEEXAMPLE123:you@example.com"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q が無い:\n%s", want, got)

@@ -7,6 +7,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kagamirror123/awsp/internal/awsp"
+	"github.com/kagamirror123/awsp/internal/ssocache"
 )
 
 // AuthStatusInput は auth_status ツールの入力
@@ -20,7 +21,7 @@ type AuthStatusInput struct {
 func (h *handlers) authStatus(ctx context.Context, _ *sdkmcp.CallToolRequest, in AuthStatusInput) (*sdkmcp.CallToolResult, awsp.StatusReport, error) {
 	grace := time.Duration(in.GraceSeconds) * time.Second
 	if grace <= 0 {
-		grace = defaultGrace
+		grace = ssocache.DefaultGrace
 	}
 
 	cfg, err := h.deps.Profiles.Load(ctx)
@@ -28,11 +29,10 @@ func (h *handlers) authStatus(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 		return nil, awsp.StatusReport{}, err
 	}
 
-	report, err := awsp.BuildStatusReport(cfg.Profiles, cfg.Sessions, awsp.StatusOptions{
-		ConfigFile: h.deps.Profiles.ConfigPath(),
-		CacheDir:   h.deps.SSOCacheDir,
-		Grace:      grace,
-		Now:        h.deps.now(),
+	report, err := awsp.BuildStatusReport(cfg, awsp.StatusOptions{
+		CacheDir: h.deps.SSOCacheDir,
+		Grace:    grace,
+		Now:      h.deps.now(),
 	})
 	if err != nil {
 		return nil, awsp.StatusReport{}, err

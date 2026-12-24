@@ -15,8 +15,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const defaultGrace = 8 * time.Hour
-
 func newStatusCmd() *cobra.Command {
 	var jsonOutput bool
 	var grace time.Duration
@@ -45,15 +43,13 @@ func newStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "出力を JSON 形式にする")
-	cmd.Flags().DurationVar(&grace, "grace", defaultGrace, "失効後に自動更新を見込む猶予時間")
+	cmd.Flags().DurationVar(&grace, "grace", ssocache.DefaultGrace, "失効後に自動更新を見込む猶予時間")
 	return cmd
 }
 
 // loadStatusReport は現在の AWS config と sso/cache から StatusReport を組み立てる
 func loadStatusReport(ctx context.Context, grace time.Duration) (awsp.StatusReport, error) {
-	profileStore := newProfileStore()
-
-	cfg, err := profileStore.Load(ctx)
+	cfg, err := newProfileStore().Load(ctx)
 	if err != nil {
 		return awsp.StatusReport{}, err
 	}
@@ -63,11 +59,7 @@ func loadStatusReport(ctx context.Context, grace time.Duration) (awsp.StatusRepo
 		return awsp.StatusReport{}, err
 	}
 
-	return awsp.BuildStatusReport(cfg.Profiles, cfg.Sessions, awsp.StatusOptions{
-		ConfigFile: profileStore.ConfigPath(),
-		CacheDir:   cacheDir,
-		Grace:      grace,
-	})
+	return awsp.BuildStatusReport(cfg, awsp.StatusOptions{CacheDir: cacheDir, Grace: grace})
 }
 
 // renderStatusReport は `awsp status` の人間向け表を描画する
@@ -92,11 +84,7 @@ func renderStatusReport(report awsp.StatusReport, stdout io.Writer) string {
 
 	var warnings []string
 	for _, session := range report.Sessions {
-		name := session.Name
-		if name == "" {
-			name = session.StartURL
-		}
-
+		name := session.DisplayName()
 		table.AddRow(
 			name,
 			stateBadge(session.State),

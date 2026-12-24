@@ -10,17 +10,8 @@ import (
 // ProfileInfo は `awsp list --json` の 1 profile 分の情報
 type ProfileInfo struct {
 	// Diagnostics はこの profile のキャッシュを読み取れなかった理由
-	Diagnostics   []string `json:"diagnostics,omitempty"`
-	Name          string   `json:"name"`
-	Region        string   `json:"region,omitempty"`
-	Output        string   `json:"output,omitempty"`
-	SSOSession    string   `json:"ssoSession,omitempty"`
-	SSOStartURL   string   `json:"ssoStartUrl,omitempty"`
-	SSORegion     string   `json:"ssoRegion,omitempty"`
-	SSOAccountID  string   `json:"ssoAccountId,omitempty"`
-	SSORoleName   string   `json:"ssoRoleName,omitempty"`
-	RoleARN       string   `json:"roleArn,omitempty"`
-	SourceProfile string   `json:"sourceProfile,omitempty"`
+	Diagnostics []string `json:"diagnostics,omitempty"`
+	awsconfig.Profile
 	// SessionState はこの profile が属する sso-session の状態(SSO を使わない profile では空)
 	SessionState ssocache.EvaluationState `json:"sessionState,omitempty"`
 	// SessionExpiresAt は sso-session のトークン有効期限 未使用/未算出なら省略(D9 の TUI/list 表示用)
@@ -29,9 +20,9 @@ type ProfileInfo struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	// CredentialExpiresAt は ~/.aws/cli/cache のロール認証情報の有効期限 未使用/未算出なら省略
 	CredentialExpiresAt *time.Time `json:"credentialExpiresAt,omitempty"`
-	// CredentialDaemon は この profile の sso-session のトークンを AWS Credential Daemon が持つか(D42)
-	// 人間向けの表示と切り替え時の判定だけに使い JSON には載せない
-	CredentialDaemon bool `json:"-"`
+	// InDaemon は この profile の sso-session のトークンを AWS Credential Daemon が持つか(D42)
+	// 人間向けの表示だけに使い JSON には載せない
+	InDaemon bool `json:"-"`
 }
 
 // ProfileList は `awsp list --json` の出力
@@ -49,22 +40,20 @@ type ProfileList struct {
 
 // ProfileListOptions は BuildProfileList の入力
 type ProfileListOptions struct {
-	// ConfigFile は出力にそのまま載せる AWS config のパス
-	ConfigFile string
 	// CurrentProfile は出力にそのまま載せる AWS_PROFILE の値(D30)。空なら省略される
 	CurrentProfile string
 	// SSOCacheDir は ~/.aws/sso/cache のディレクトリ 未指定時は ssocache.DefaultCacheDir()
 	SSOCacheDir string
 	// CLICacheDir は ~/.aws/cli/cache のディレクトリ 未指定時は算出しない(§6.2 の付加情報は空になる)
 	CLICacheDir string
-	// Grace は失効後に自動更新を見込む猶予時間(D18 既定 8h)
+	// Grace は失効後に自動更新を見込む猶予時間 0 は猶予なし
 	Grace time.Duration
 	// Now は判定時刻 未指定時は time.Now()
 	Now time.Time
 }
 
 // BuildProfileList は profile 一覧に sso-session の認証状態と認証情報取得情報を付与する
-func BuildProfileList(profiles []awsconfig.Profile, sessions []awsconfig.SSOSession, opts ProfileListOptions) (ProfileList, error) {
+func BuildProfileList(cfg awsconfig.Config, opts ProfileListOptions) (ProfileList, error) {
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -79,25 +68,14 @@ func BuildProfileList(profiles []awsconfig.Profile, sessions []awsconfig.SSOSess
 		ssoCacheDir = dir
 	}
 
-	infos := make([]ProfileInfo, 0, len(profiles))
-	for _, profile := range profiles {
-		info := ProfileInfo{
-			Name:          profile.Name,
-			Region:        profile.Region,
-			Output:        profile.Output,
-			SSOSession:    profile.SSOSession,
-			SSOStartURL:   profile.SSOStartURL,
-			SSORegion:     profile.SSORegion,
-			SSOAccountID:  profile.SSOAccountID,
-			SSORoleName:   profile.SSORoleName,
-			RoleARN:       profile.RoleARN,
-			SourceProfile: profile.SourceProfile,
-		}
+	infos := make([]ProfileInfo, 0, len(cfg.Profiles))
+	for _, profile := range cfg.Profiles {
+		info := ProfileInfo{Profile: profile}
 
-		session, isSSO := awsconfig.ResolveSession(profile, sessions)
+		session, isSSO := awsconfig.ResolveSession(profile, cfg.Sessions)
 		if isSSO && session.Daemon {
 			// daemon が持つセッションはファイルに無い 残った古いキャッシュで状態を出さない(D42)
-			info.CredentialDaemon = true
+			info.InDaemon = true
 			infos = append(infos, info)
 			continue
 		}
@@ -142,7 +120,7 @@ func BuildProfileList(profiles []awsconfig.Profile, sessions []awsconfig.SSOSess
 
 	return ProfileList{
 		SchemaVersion:  1,
-		ConfigFile:     opts.ConfigFile,
+		ConfigFile:     cfg.Path,
 		CurrentProfile: opts.CurrentProfile,
 		Profiles:       infos,
 	}, nil

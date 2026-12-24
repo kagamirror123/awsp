@@ -95,7 +95,7 @@ func TestLogin_RecoversOnlyAuthenticationFailures(t *testing.T) {
 }
 
 func TestIdentityReport_FlatVersionedJSON(t *testing.T) {
-	data, err := json.Marshal(IdentityReport{SchemaVersion: 1, Identity: Identity{Profile: "dev", Account: "123", UserID: "user", ARN: "arn"}})
+	data, err := json.Marshal(IdentityReport{SchemaVersion: 1, Identity: awscli.Identity{Profile: "dev", Account: "123", UserID: "user", ARN: "arn"}})
 	if err != nil {
 		t.Fatal(err)
 	}
