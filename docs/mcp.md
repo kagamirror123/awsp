@@ -29,7 +29,7 @@ args = ["mcp"]
 
 Output uses the same types as the CLI's `--json`, with an outputSchema. No tool result ever contains token values or credentials.
 
-[Daemon-managed SSO](configuration.md#aws-credential-daemon) is excluded from `auth_status`.
+SSO sessions whose [credentials are in the daemon](configuration.md#aws-credential-daemon) are excluded from `auth_status`.
 In that case `list_profiles` and `list --json` omit `sessionState` and return no field marking the daemon.
 Do not treat a missing state alone as "not logged in".
 `login` and `whoami` point to the AWS CLI instead. Profiles that use only `credential_process` can be checked with `whoami`.
@@ -37,7 +37,8 @@ Do not treat a missing state alone as "not logged in".
 ### How `login` behaves
 
 - If the token is unexpired and a profile is given, it confirms with STS and returns `status: "ok"`. On an auth error it logs in again; on a network failure or missing permission it returns the original error.
-- If the token has expired but a refresh token remains, it refreshes with that before opening the browser. It opens the browser only when the refresh fails.
+- If the token has expired but a refresh token remains, it refreshes with that before opening the browser. It opens the browser only when AWS rejects the refresh; on a network failure it returns the error.
+- For a profile with `source_profile`, it logs in to the SSO session that the profile starts from.
 - It waits for approval, including the start-up steps (5 minutes by default, up to 15 minutes with `timeout_seconds`). The start API call itself is cut off after 30 seconds.
 - If it cannot open the browser or times out, it returns `status: "pending"` and the authorization URL. The human opens the URL and approves; when the agent calls `login` again, it joins the same flow and completes.
 - If the deadline arrives while still starting, it returns `status: "pending", phase: "starting"`. There is no URL yet at that point. Call again to check progress. Once the URL is known, the phase is `"authorizing"`.

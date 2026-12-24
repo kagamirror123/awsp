@@ -35,7 +35,7 @@ Typing starts a search. While searching, q is entered as a character; otherwise 
 | 🟡 | Expired but a refresh token exists. At login, awsp tries to refresh with it before opening the browser (not guaranteed to succeed) |
 | 🔴 | Expired. Login required |
 | ⚪ | Not logged in |
-| 🔐 | SSO that the AWS CLI stored in the daemon. Shown as `daemon` in the list |
+| 🔐 | Credentials that the AWS CLI stored in the daemon. Shown as `daemon` in the list |
 | 🪪 | Profile without SSO (static credentials or `source_profile`) |
 
 ```text
@@ -54,8 +54,8 @@ total=3  current=dev
 ```
 
 Normally awsp checks and shows the caller identity when switching.
-[Daemon-managed SSO](configuration.md#aws-credential-daemon) switches without the check.
-It is also excluded from `status` and `preflight`.
+Profiles whose [credentials are in the daemon](configuration.md#aws-credential-daemon) switch without the check.
+Their SSO sessions are also excluded from `status` and `preflight`.
 
 ```text
 $ awsp dev
@@ -105,7 +105,7 @@ awsp scoped --profile prod --policy cfn --set stack=api --reason "deploy api" --
 | Option | Meaning |
 |---|---|
 | `--profile` | The source profile to scope down. Defaults to `AWS_PROFILE` |
-| `--policy` | A name in `~/.config/awsp/policies/<name>.json`, or a file path. Repeat to layer policies in the given order |
+| `--policy` | A name in `~/.config/awsp/policies/<name>.json` (under `$XDG_CONFIG_HOME` if set), or a file path. Repeat to layer policies in the given order |
 | `--set key=value` | Replaces `{{key}}` in the policies. Values may contain only alphanumerics and `._/*:@+=,-` |
 | `--reason` | Purpose. Required. Recorded in the CloudTrail event for GetScopedCredentials. Use ASCII letters, digits, and symbols |
 | `--duration` | Lifetime. 15 minutes by default |
@@ -113,14 +113,16 @@ awsp scoped --profile prod --policy cfn --set stack=api --reason "deploy api" --
 
 You provide the policies yourself. If `~/.config/awsp/policies/always.json` exists, it is always layered first, before any `--policy` (use it for restrictions that should always apply, such as removing IAM actions). Up to three layers can be stacked, including `always.json`, and each policy may be at most 2,048 characters as compact JSON. When stacking two or more layers, the earlier layers must allow `sts:GetScopedCredentials`.
 
-`AWS_PROFILE` and the source credentials are removed from the child process. If the command passes `--profile` explicitly, the scoped credentials are not used. Issued credentials cannot be revoked individually; they end at their expiry or when the source session ends. Profiles that use an IAM user's long-term keys are not supported.
+awsp replaces itself with the command, so the exit code is the command's own, and Ctrl+C and SIGTERM reach it directly.
+
+`AWS_PROFILE` and the source credentials are removed from the command's environment. If the command passes `--profile` explicitly, the scoped credentials are not used. Issued credentials cannot be revoked individually; they end at their expiry or when the source session ends. Profiles that use an IAM user's long-term keys are not supported.
 
 ## Auth state and login
 
 | Command | What it does |
 |---|---|
 | `awsp status [--json] [--grace 8h]` | Valid or expired per sso-session. No network |
-| `awsp login [profile]` | Login that only needs approval in the browser. Does nothing if already valid |
+| `awsp login [profile]` | Login that only needs approval in the browser. Does nothing if already valid. For a profile with `source_profile`, logs in to the SSO session it starts from |
 | `awsp login --sso-session <name>` | Target an sso-session instead of a profile |
 | `awsp login --no-browser` | Print the URL without opening the browser |
 | `awsp login --force` | Log in again even if a valid session remains |
@@ -160,7 +162,7 @@ A corrupt cache shows as an error for that session only, and you can still list 
 
 Fetched in the list and fetched in the details are the times the CLI fetched or refreshed the role credential cache. They are not the time of the last API call, and Go SDK use does not update them. The JSON keeps the existing name `lastUsedAt`.
 
-Even with an unexpired token, if the STS check for a given profile returns an auth error, awsp logs in again. On a network failure or missing permission it does not open the browser and returns the original error. The start API waits at most 30 seconds.
+Even with an unexpired token, if the STS check for a given profile returns an auth error, awsp logs in again. On a network failure or missing permission it does not open the browser and returns the original error. The same goes for refreshing an expired token: the browser opens only when AWS rejects the refresh. The start API waits at most 30 seconds.
 
 ### How login works
 

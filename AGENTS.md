@@ -31,8 +31,8 @@ A guide for agents working in this repository.
 
 ## Tech stack
 
-- Go 1.26+
-- Cobra + Fang (help, error display, version)
+- Go 1.27+
+- Cobra + Fang v2 (help, error display, version)
 - slog
 - AWS SDK for Go v2
 - Bubble Tea v2 / Bubbles v2 / Lip Gloss v2 (D8)
@@ -51,7 +51,7 @@ A guide for agents working in this repository.
 ## Main directories
 
 - `cmd`: CLI entry point and subcommands
-- `internal/awsp`: use cases and JSON output types
+- `internal/awsp`: use cases and JSON output types. `credential_source.go` decides where a profile's credentials come from
 - `internal/awscli`: identity checks through STS and issuing scoped-down credentials
 - `internal/awsconfig`: reading `~/.aws/config` (profiles and sso-sessions)
 - `internal/ssocache`: state model for `~/.aws/sso/cache` and `~/.aws/cli/cache` (read-only, no network)
@@ -79,12 +79,12 @@ A guide for agents working in this repository.
 
 1. On first setup or after a tool update, run `mise install` to match the versions in [mise.toml](mise.toml).
 2. Format Go changes with `task fmt`.
-3. Pass `task check` (format check, vet, lint, test) and `task build`.
-4. For CLI changes, check the output and exit codes of `./bin/awsp` with a temporary `HOME` and `AWS_CONFIG_FILE`.
+3. Pass `task check` (golangci-lint for formatting, vet, and lint, plus tests with the race detector; CI runs the same) and `task build`.
+4. For CLI changes, extend `cmd/cli_test.go`, which runs awsp against a fake AWS, and check the output and exit codes of `./bin/awsp` with a temporary `HOME` and `AWS_CONFIG_FILE`.
 
 ## Notes
 
 - `Taskfile` uses `mise exec` automatically when `mise` is available.
-- After installing the function with `awsp init zsh|bash|fish`, `awsp <profile>` applies the change to the parent shell.
+- After installing the function with `awsp init zsh|bash|fish`, `awsp <profile>` applies the change to the parent shell. The function passes every registered subcommand straight to the binary.
 - `--shell` is the output mode that function uses internally. With no value it prints posix (export / unset); `--shell=fish` prints set -gx / set -e.
 - Builds ship for darwin / linux only (Windows is out of scope per D25). See the [development guide](docs/development.md) for how dependencies are updated.

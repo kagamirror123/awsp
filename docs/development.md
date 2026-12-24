@@ -2,26 +2,28 @@
 
 ## Prerequisites
 
-- [Task](https://taskfile.dev/) (the `task` command)
-- `mise` (mise.toml pins the versions of go and the dev tools)
+- [mise](https://mise.jdx.dev/). [mise.toml](../mise.toml) pins go, [Task](https://taskfile.dev/), and the other tools
 
 ## Setup and everyday commands
 
 ```bash
-mise install    # go and dev tools (gofumpt, goimports, golangci-lint, goreleaser); versions in mise.toml
+mise install    # go, task, golangci-lint, goreleaser, syft
 task fmt
-task lint
-task test
+task lint       # formatting, go vet, and lint, all through golangci-lint
+task test       # with the race detector
 task build      # ./bin/awsp
-task check      # format check + vet + lint + test
+task check      # lint + test; CI runs exactly this
 ```
+
+`cmd/cli_test.go` runs the commands from end to end. It starts the test binary as `awsp` and points it at a fake OIDC / SSO / STS server, so nothing leaves the machine.
+Extend it when a change affects what a command prints, its exit code, or which APIs it calls.
 
 ## Where the code lives
 
 | Directory | Role |
 |---|---|
 | `cmd` | CLI entry point and subcommands |
-| `internal/awsp` | Use cases and JSON output types |
+| `internal/awsp` | Use cases and JSON output types. `credential_source.go` decides where a profile's credentials come from |
 | `internal/awsconfig` | Reading the config (profiles and sso-sessions) |
 | `internal/ssocache` | State model for `~/.aws/sso/cache` and `~/.aws/cli/cache` (read-only) |
 | `internal/ssologin` | Authorization Code + PKCE and device code login |
@@ -87,5 +89,6 @@ Check the release config with `task release-check` and the artifacts with `task 
 ### Dependency updates
 
 - Go itself and Go modules are verified by the weekly `deps-update`, which pushes directly to `main` with a subject starting with `chore(deps): `.
-- Dependabot opens PRs for GitHub Actions updates, and they merge automatically once the required CI passes.
+- Dependabot opens PRs for GitHub Actions versions that are at least 7 days old, and they merge automatically once the required CI passes.
+- Actions are pinned by `.github/workflows/actions.lock`. After changing a `uses:` line by hand, run `gh actions-lock`.
 - `auto-release.yml` runs hourly on weekdays from 10:00 to 18:00 JST and publishes a patch release when the head of `main` is an untagged dependency update. It can also be started by hand.
