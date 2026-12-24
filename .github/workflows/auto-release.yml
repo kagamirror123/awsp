@@ -21,6 +21,8 @@ permissions: {}
 jobs:
   tag:
     name: Tag next patch
+    # 手動で起動したときに、作業ブランチのコミットへタグを付けない
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write # タグを push する
@@ -28,10 +30,11 @@ jobs:
       tag: ${{ steps.bump.outputs.tag }}
 
     steps:
-      - name: Checkout main
+      # ref を指定せず、起動した時点の main のコミットを使う。次の release ジョブがビルドするのも同じコミットで、
+      # ここで main の先頭を取り直すと、間に push があったときにタグとずれて、タグだけが残る
+      - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
-          ref: main
           fetch-depth: 0
 
       - name: Compute and push next patch tag
