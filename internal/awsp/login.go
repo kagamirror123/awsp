@@ -348,7 +348,7 @@ func WithLoginIdentity(ctx context.Context, client AWSIdentityClient, profile st
 	}
 	identity, err := client.CallerIdentity(ctx, profile)
 	if err != nil {
-		return result, fmt.Errorf("ログイン後の identity 取得に失敗: %w", err)
+		return result, fmt.Errorf("SSO セッションは有効ですが、%w", err)
 	}
 	result.Identity = &identity
 	return result, nil

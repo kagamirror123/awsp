@@ -312,6 +312,10 @@ func TestCLI_SSOSession(t *testing.T) {
 			wantCode: 1, wantStderr: "SSO トークンの更新に失敗", wantCalls: []string{"CreateToken(refresh_token)"},
 		},
 		{
+			name: "STS に届かないだけならセッションは有効と伝える", token: valid, env: []string{"AWS_ENDPOINT_URL_STS=http://127.0.0.1:1"}, args: []string{"--shell", "dev"},
+			wantCode: 1, wantStderr: "SSO セッションは有効ですが、caller identity の取得に失敗", wantCalls: []string{"GetRoleCredentials(Dev)"},
+		},
+		{
 			name: "whoami はログインせずに案内する", args: []string{"whoami", "admin"},
 			wantCode: 1, wantStderr: "'awsp login admin'",
 		},
