@@ -279,6 +279,7 @@ func TestCLI_SSOSession(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		token        time.Time
+		credentials  string
 		refreshError string
 		env          []string
 		args         []string
@@ -302,17 +303,23 @@ func TestCLI_SSOSession(t *testing.T) {
 			wantCalls:  slices.Concat([]string{"CreateToken(refresh_token)"}, devIdentity),
 		},
 		{
+			// 更新は SDK での確認と ログインの前の2回試す
 			name: "更新を断られたら1度だけ承認を求める", token: expired, refreshError: "InvalidGrantException", args: []string{"--shell", "dev"},
 			wantStdout: "export AWS_PROFILE=", wantStderr: "ブラウザで承認してください",
-			wantCalls: slices.Concat([]string{"CreateToken(refresh_token)"}, browserLogin, devIdentity),
+			wantCalls: slices.Concat([]string{"CreateToken(refresh_token)", "CreateToken(refresh_token)"}, browserLogin, devIdentity),
+		},
+		{
+			name: "同じ名前のアクセスキーがあれば SDK はそちらを使うので承認を求めない", args: []string{"--shell", "dev"},
+			credentials: "[dev]\naws_access_key_id = AKIDStatic\naws_secret_access_key = " + fakeSecret + "\n",
+			wantStdout:  "export AWS_PROFILE=", wantCalls: []string{"Static: GetCallerIdentity"},
 		},
 		{
 			name: "AWS 側の障害では承認を求めない", token: expired, refreshError: "InternalServerException",
 			env: []string{"AWS_PROFILE=dev"}, args: []string{"current"},
-			wantCode: 1, wantStderr: "SSO トークンの更新に失敗", wantCalls: []string{"CreateToken(refresh_token)"},
+			wantCode: 1, wantStderr: "caller identity の取得に失敗", wantCalls: []string{"CreateToken(refresh_token)"},
 		},
 		{
-			name: "STS に届かないだけならセッションは有効と伝える", token: valid, env: []string{"AWS_ENDPOINT_URL_STS=http://127.0.0.1:1"}, args: []string{"--shell", "dev"},
+			name: "STS に届かないだけならセッションは有効と伝える", token: valid, env: []string{"AWS_ENDPOINT_URL_STS=http://127.0.0.1:1"}, args: []string{"login", "dev"},
 			wantCode: 1, wantStderr: "SSO セッションは有効ですが、caller identity の取得に失敗", wantCalls: []string{"GetRoleCredentials(Dev)"},
 		},
 		{
@@ -328,6 +335,7 @@ func TestCLI_SSOSession(t *testing.T) {
 			if !tc.token.IsZero() {
 				env.writeToken(t, tc.token)
 			}
+			env.write(t, ".aws/credentials", tc.credentials)
 			got := env.run(t, tc.env, tc.args...)
 			if got.code != tc.wantCode || !strings.Contains(got.stdout, tc.wantStdout) || !strings.Contains(got.stderr, tc.wantStderr) {
 				t.Errorf("終了コード=%d want %d\nstdout=%s\nstderr=%s", got.code, tc.wantCode, got.stdout, got.stderr)

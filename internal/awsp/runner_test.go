@@ -154,7 +154,7 @@ func TestRunLogsInToSSOSession(t *testing.T) {
 
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
-	aws := &stubAWSClient{}
+	aws := &stubAWSClient{callerErrOnce: &ssocreds.TokenExpiredError{}}
 
 	loginCount := 0
 	var loginSession awsconfig.SSOSession

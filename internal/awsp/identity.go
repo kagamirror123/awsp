@@ -66,12 +66,14 @@ func EnsureIdentity(
 	login LoginFunc,
 	profile string,
 ) (awscli.Identity, error) {
+	// トークンが無くても 先に SDK で確かめる
+	// ~/.aws/credentials に同じ名前のキーがあれば SDK は SSO を使わないので ログインは要らない
+	identity, err := Whoami(ctx, cfg, client, profile)
 	source := resolveCredentialSource(cfg, profile)
-	if source.session == nil || source.inDaemon() {
-		return Whoami(ctx, cfg, client, profile)
+	if source.session == nil || !awscli.IsAuthRelatedError(err) {
+		return identity, err
 	}
 
-	// 有効なセッションの確認・更新・ログインは Login が順に行う 先に STS で確かめると更新を 2 度試すことになる
 	result, err := login(ctx, *source.session, profile)
 	if err != nil {
 		return awscli.Identity{}, err

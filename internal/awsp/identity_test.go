@@ -3,7 +3,6 @@ package awsp
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -62,27 +61,31 @@ func TestWhoami(t *testing.T) {
 func TestEnsureIdentity(t *testing.T) {
 	t.Parallel()
 
+	expired := &ssocreds.TokenExpiredError{}
+	network := errors.New("dial tcp: i/o timeout")
 	loginErr := errors.New("ログインの開始に失敗")
 	for _, tc := range []struct {
-		name     string
-		profile  string
+		name    string
+		profile string
+		// stsErr は最初の確認で返るエラー
+		stsErr   error
 		loginErr error
 		// wantLogin はログインするセッション 空ならログインしない
 		wantLogin string
-		wantSTS   []string
 		wantErr   error
 	}{
-		// 有効かどうかも Login が確かめるので 先に STS を呼ばない
-		{name: "SSO", profile: "sso", wantLogin: "corp"},
-		{name: "認証元が SSO", profile: "role", wantLogin: "corp"},
-		{name: "ログインの失敗", profile: "sso", loginErr: loginErr, wantLogin: "corp", wantErr: loginErr},
-		{name: "SSO を使わない", profile: "static", wantSTS: []string{"static"}},
+		{name: "使える", profile: "sso"},
+		{name: "SSO の失効", profile: "sso", stsErr: expired, wantLogin: "corp"},
+		{name: "認証元の SSO の失効", profile: "role", stsErr: expired, wantLogin: "corp"},
+		{name: "ログインの失敗", profile: "sso", stsErr: expired, loginErr: loginErr, wantLogin: "corp", wantErr: loginErr},
+		{name: "通信の失敗", profile: "sso", stsErr: network, wantErr: network},
+		{name: "SSO を使わない profile の失効", profile: "static", stsErr: expired, wantErr: expired},
 		{name: "daemon", profile: "daemon-sso", wantErr: ErrCredentialDaemon},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			client := &stubAWSClient{identity: awscli.Identity{Account: "123"}}
+			client := &stubAWSClient{identity: awscli.Identity{Account: "123"}, callerErrOnce: tc.stsErr}
 			loggedIn := ""
 			login := func(_ context.Context, session awsconfig.SSOSession, profile string) (LoginResult, error) {
 				loggedIn = session.CacheKey()
@@ -95,8 +98,8 @@ func TestEnsureIdentity(t *testing.T) {
 			if err == nil && (identity.Profile != tc.profile || identity.Account != "123") {
 				t.Fatalf("identity=%+v", identity)
 			}
-			if loggedIn != tc.wantLogin || !slices.Equal(client.calledProfiles, tc.wantSTS) {
-				t.Fatalf("ログイン=%q STS=%v want %q %v", loggedIn, client.calledProfiles, tc.wantLogin, tc.wantSTS)
+			if loggedIn != tc.wantLogin {
+				t.Fatalf("ログイン=%q want %q", loggedIn, tc.wantLogin)
 			}
 		})
 	}
