@@ -162,7 +162,7 @@ A corrupt cache shows as an error for that session only, and you can still list 
 
 Fetched in the list and fetched in the details are the times the CLI fetched or refreshed the role credential cache. They are not the time of the last API call, and Go SDK use does not update them. The JSON keeps the existing name `lastUsedAt`.
 
-Even with an unexpired token, if the STS check for a given profile returns an auth error, awsp logs in again. On a network failure or missing permission it does not open the browser and returns the original error. The same goes for refreshing an expired token: the browser opens only when AWS rejects the refresh. The start API waits at most 30 seconds.
+Even with an unexpired token, if AWS no longer accepts it when awsp checks a given profile, awsp logs in again. On a network failure, missing permission, or an access key that AWS rejects, it does not open the browser and returns the original error. The same goes for refreshing an expired token: the browser opens only when AWS rejects the refresh. The start API waits at most 30 seconds.
 
 ### How login works
 

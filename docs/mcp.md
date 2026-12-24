@@ -36,7 +36,7 @@ Do not treat a missing state alone as "not logged in".
 
 ### How `login` behaves
 
-- If the token is unexpired and a profile is given, it confirms with STS and returns `status: "ok"`. On an auth error it logs in again; on a network failure or missing permission it returns the original error.
+- If the token is unexpired and a profile is given, it confirms with STS and returns `status: "ok"`. If AWS no longer accepts the token it logs in again; on a network failure, missing permission, or an access key that AWS rejects, it returns the original error.
 - If the token has expired but a refresh token remains, it refreshes with that before opening the browser. It opens the browser only when AWS rejects the refresh; on a network failure it returns the error.
 - For a profile with `source_profile`, it logs in to the SSO session that the profile starts from.
 - It waits for approval, including the start-up steps (5 minutes by default, up to 15 minutes with `timeout_seconds`). The start API call itself is cut off after 30 seconds.

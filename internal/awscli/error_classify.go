@@ -2,24 +2,13 @@ package awscli
 
 import (
 	"errors"
-	"slices"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
 	"github.com/aws/smithy-go"
 )
 
-// authErrorCodes は ログインし直せば直る API エラーのコード(小文字)
-// 認証と認可を区別する AccessDenied はログインし直しても直らないので入れない
-var authErrorCodes = []string{
-	"unauthorizedexception",
-	"expiredtoken", "expiredtokenexception",
-	"invalidtoken", "invalidtokenexception", "invalidclienttokenid",
-	"invalid_grant", "invalidgrantexception",
-}
-
-// IsAuthRelatedError は ログインし直せば直る失敗かを判定する
-// 通信の失敗や AWS 側の障害は false にして 無駄なログインを始めない
+// IsAuthRelatedError は SSO にログインし直せば直る失敗かを判定する
+// 通信の失敗・AWS 側の障害・権限の不足は false にして 無駄なログインを始めない
 func IsAuthRelatedError(err error) bool {
 	// トークンのキャッシュが無いか壊れている sso-session を使わない旧形式では期限切れもここに入る
 	if _, ok := errors.AsType[*ssocreds.InvalidTokenError](err); ok {
@@ -33,5 +22,7 @@ func IsAuthRelatedError(err error) bool {
 		return expired.Err == nil || errors.As(expired.Err, &apiErr) && apiErr.ErrorFault() == smithy.FaultClient
 	}
 
-	return errors.As(err, &apiErr) && slices.Contains(authErrorCodes, strings.ToLower(apiErr.ErrorCode()))
+	// 期限内のトークンを AWS が無効にしている(SSO の API の 401)
+	// STS の InvalidClientTokenId などは ~/.aws/credentials のキーが古いときのもので ログインでは直らない
+	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "UnauthorizedException"
 }

@@ -230,6 +230,10 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		)
 	default:
 		call, response = f.sts(signer, string(body))
+		if signer == "Disabled" {
+			w.WriteHeader(http.StatusForbidden)
+			response = `<ErrorResponse><Error><Code>InvalidClientTokenId</Code></Error></ErrorResponse>`
+		}
 	}
 
 	f.mu.Lock()
@@ -312,6 +316,11 @@ func TestCLI_SSOSession(t *testing.T) {
 			name: "同じ名前のアクセスキーがあれば SDK はそちらを使うので承認を求めない", args: []string{"--shell", "dev"},
 			credentials: "[dev]\naws_access_key_id = AKIDStatic\naws_secret_access_key = " + fakeSecret + "\n",
 			wantStdout:  "export AWS_PROFILE=", wantCalls: []string{"Static: GetCallerIdentity"},
+		},
+		{
+			name: "同じ名前のアクセスキーが無効でも ログインでは直らないので承認を求めない", args: []string{"--shell", "dev"},
+			credentials: "[dev]\naws_access_key_id = AKIDDisabled\naws_secret_access_key = " + fakeSecret + "\n",
+			wantCode:    1, wantStderr: "InvalidClientTokenId", wantCalls: []string{"Disabled: GetCallerIdentity"},
 		},
 		{
 			name: "AWS 側の障害では承認を求めない", token: expired, refreshError: "InternalServerException",

@@ -19,18 +19,13 @@ import (
 	"github.com/kagamirror123/awsp/internal/ssocache"
 )
 
-func TestIsAuthRelatedError_APIErrorCodes(t *testing.T) {
+// STS が断る理由は キーが古い・権限が無い・呼びすぎで どれもログインでは直らない
+func TestIsAuthRelatedError_RefusedBySTS(t *testing.T) {
 	t.Parallel()
 
-	for code, want := range map[string]bool{
-		"ExpiredToken":         true,
-		"InvalidClientTokenId": true,
-		"AccessDenied":         false,
-		"Throttling":           false,
-	} {
-		err := fmt.Errorf("caller identity の取得に失敗: %w", &smithy.GenericAPIError{Code: code})
-		if got := IsAuthRelatedError(err); got != want {
-			t.Errorf("%s: want=%v got=%v", code, want, got)
+	for _, code := range []string{"ExpiredToken", "InvalidClientTokenId", "AccessDenied", "Throttling"} {
+		if IsAuthRelatedError(fmt.Errorf("caller identity の取得に失敗: %w", &smithy.GenericAPIError{Code: code})) {
+			t.Errorf("%s を認証エラーと判定した", code)
 		}
 	}
 	if IsAuthRelatedError(nil) || IsAuthRelatedError(errors.New("token has expired")) {
