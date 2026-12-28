@@ -3,7 +3,7 @@ go = "1.27.5"
 # 開発ツール。手元の mise install と CI・リリースの mise-action が同じ版を入れ、週1回の依存の更新が上げる(D40)
 # 整形(gofumpt・goimports)と vet は golangci-lint が受け持つ。syft は goreleaser が SBOM の生成に使う(D27)
 golangci-lint = "2.16.0"
-goreleaser = "2.20.6"
+goreleaser = "2.20.7"
 syft = "1.58.0"
 task = "3.55.0"
 
